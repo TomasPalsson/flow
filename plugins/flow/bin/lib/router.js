@@ -196,6 +196,8 @@ function readCount(specsDir) {
 function writeCount(specsDir, count, hash) {
   try {
     fs.mkdirSync(specsDir, { recursive: true });
+    // Every feature's review/ and verify/ (archived ones too) stay out of git, in any repo.
+    require('./stealth.js').appendMissingLines(path.join(specsDir, '.gitignore'), ['**/review/', '**/verify/']);
     fs.writeFileSync(path.join(specsDir, COUNT_FILE), `${count} ${hash}\n`);
   } catch { /* a read-only tree still routes; the loop guard just stops counting */ }
 }

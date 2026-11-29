@@ -1315,3 +1315,18 @@ t_next_z3_skill_gating_text() {
 	assert_contains "$s" "wave breaker" "z3: SKILL.md names the wave breaker stop"
 	assert_not_contains "$s" "degraded: self-review" "z3: no degraded self-review path"
 }
+
+t_next_ignores_review_and_verify_dirs() {
+	local home proj
+	home=$(tmp_dir)
+	proj=$(tmp_repo)
+	nx_feature "$proj" 001-x
+	nx_cli_in "$proj" "$home" next --json
+	mkdir -p "$proj/.specs/001-x/review" "$proj/.specs/001-x/verify" "$proj/.specs/archive/2026-01-01-001-y/verify"
+	touch "$proj/.specs/001-x/review/a" "$proj/.specs/001-x/verify/a" "$proj/.specs/archive/2026-01-01-001-y/verify/a" "$proj/.specs/001-x/spec.md"
+	OUT=$(git -C "$proj" check-ignore .specs/001-x/review/a .specs/001-x/verify/a .specs/archive/2026-01-01-001-y/verify/a .specs/001-x/spec.md | tr '\n' ' ')
+	assert_eq "$OUT" ".specs/001-x/review/a .specs/001-x/verify/a .specs/archive/2026-01-01-001-y/verify/a " "flow next git-ignores every review/ and verify/ under .specs, nothing else"
+	nx_cli_in "$proj" "$home" next --json
+	assert_eq "$(grep -c . "$proj/.specs/.gitignore")" "2" "the ignore lines are written once"
+	rm -rf "$home" "$proj"
+}

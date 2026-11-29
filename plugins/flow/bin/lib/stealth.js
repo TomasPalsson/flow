@@ -395,5 +395,5 @@ function run(argv, root, io, env) {
 }
 
 module.exports = {
-  detect, publicSignals, networkSignals, excludeLocally, hooksActive, run,
+  detect, publicSignals, networkSignals, excludeLocally, appendMissingLines, hooksActive, run,
 };
