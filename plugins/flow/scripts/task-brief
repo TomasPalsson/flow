@@ -327,6 +327,11 @@ fi
     printf '%s\n' "$ASK_FIRST"
   fi
   printf '\n## Report\n'
+  printf 'Two mandatory slots, each holding pasted terminal output (last 20 lines and exit code),\n'
+  printf 'never a description: "RED output:" (the new test failing before the fix; "n/a: <reason>"\n'
+  printf 'when the task has no testable behaviour) and "Full check:" (the command the project'"'"'s own\n'
+  printf 'build or CI runs for the area you touched, not a lighter variant; if CLAUDE.md limits\n'
+  printf 'heavy runs, run the narrowest form it allows and say which; nothing named: flow check --since <Base>).\n'
   printf 'End your report with a Seen: section, apart from the searched: receipt: one line per\n'
   printf 'defect you noticed in any file you read (re-read each file you edited end to end),\n'
   printf 'even outside your task, as Seen: <file>:<line> — <what>, or the literal Seen: none.\n'

@@ -66,6 +66,11 @@ For browser work: `${CLAUDE_PLUGIN_ROOT}/skills/shared/claude-in-chrome-referenc
 
 ## 5. Report
 
-Report the commits you made (sha + message), the exit codes you observed for RED, GREEN and the inline gates, and anything you found that is not in your brief. Before reporting, re-read every file you edited end to end and each function next to your change. The report ALWAYS ends with a `Seen:` section, separate from the `searched:` receipt (which is not a `Seen:`): one line per defect you noticed in any file you read, even in code outside your task and even if its tests pass, as `Seen: <file>:<line> — <what>`, or the literal `Seen: none`. Do not fix them. Do not claim `verify:` passed — the orchestrator re-runs it, and its exit code is the only ground truth.
+The report has two mandatory slots, each filled with pasted terminal output (the last 20 lines and the exit code), never a description of it:
+
+- `RED output:` the new test's run from before the fix, failing for the reason the task names. A task with no testable behaviour (docs, config) writes `n/a: <reason>`.
+- `Full check:` the output of the command the project's own build or CI runs for the area you touched (CLAUDE.md or the CI config names it, e.g. `bun run check`, not a lighter variant such as the test runner alone or `tsc --noEmit`). If CLAUDE.md limits heavy runs, run the narrowest form it allows and say which. Nothing named: `flow check --since <Base>`.
+
+A slot left empty means the work is not done: go back and run it. Then report the commits you made (sha + message), the exit codes you observed for RED, GREEN and the inline gates, and anything you found that is not in your brief. Before reporting, re-read every file you edited end to end and each function next to your change. The report ALWAYS ends with a `Seen:` section, separate from the `searched:` receipt (which is not a `Seen:`): one line per defect you noticed in any file you read, even in code outside your task and even if its tests pass, as `Seen: <file>:<line> — <what>`, or the literal `Seen: none`. Do not fix them. Do not claim `verify:` passed — the orchestrator re-runs it, and its exit code is the only ground truth.
 
 Credit: adapted from addyosmani/agent-skills skills/spec-driven-development/SKILL.md @ 1be8e34 (MIT), for the Ask-first row.
