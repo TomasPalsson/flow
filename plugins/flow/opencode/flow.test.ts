@@ -384,7 +384,7 @@ for (const [name, text] of [
   ['pre-compact-backup.sh', 'PCB'],
   ['postcompact-context.sh', 'PCC'],
 ]) fakeScript(name, `echo ${text}`);
-fakeScript('turn-stamp.sh', ':');
+fakeScript('turn-stamp.sh', 'echo TS');
 fakeScript(
   'stop-gate.sh',
   `sleep "\${FAKE_GATE_SLEEP:-0}"; [ -e "${denyFlag}" ] && echo '{"decision":"block","reason":"gates red"}'; exit 0`
@@ -404,7 +404,7 @@ const fakeSession = async () => {
 };
 const ctx = (sessionID: string, messages: any[]) => ({ sessionID, system: [{ type: 'text', text: 'base' }], messages });
 const userMsg = (id: string) => ({ id, role: 'user', content: [{ type: 'text', text: 'hi' }] });
-const toolMsg = { role: 'tool', content: [] };
+const toolMsg = { id: 't1', role: 'tool', content: [] };
 
 await check('context pushes session notes into system as text parts, once per session', async () => {
   // catches: replacing system instead of mutating it; no per-session dedupe; one global flag for all sessions
@@ -413,7 +413,7 @@ await check('context pushes session notes into system as text parts, once per se
   await host.hooks['session:context'](a);
   assert.deepEqual(
     a.system.map((p: any) => p.text),
-    ['base', 'SC', 'CM', 'WL']
+    ['base', 'SC', 'CM', 'WL', 'TS']
   );
   assert.ok(a.system.every((p: any) => p.type === 'text'));
   const again = ctx('s-ctx-a', [userMsg('u1'), toolMsg]);
@@ -421,7 +421,7 @@ await check('context pushes session notes into system as text parts, once per se
   assert.equal(again.system.length, 1, 'a second request must not re-inject session notes');
   const b = ctx('s-ctx-b', [userMsg('u9')]);
   await host.hooks['session:context'](b);
-  assert.equal(b.system.length, 4, 'a sibling session gets its own notes');
+  assert.equal(b.system.length, 5, 'a sibling session gets its own notes');
 });
 
 await check('context runs turn-stamp once per user message id', async () => {
@@ -436,6 +436,24 @@ await check('context runs turn-stamp once per user message id', async () => {
   assert.equal(runs('turn-stamp.sh').length, before + 1, 'a tool round must not stamp');
   await host.hooks['session:context'](ctx('s-stamp', [userMsg('m1'), toolMsg, userMsg('m2')]));
   assert.equal(runs('turn-stamp.sh').length, before + 2, 'a new user message stamps again');
+});
+
+await check('turn-stamp notes land in system as a text part', async () => {
+  // catches: running turn-stamp but dropping its output, or pushing a bare string
+  const { host } = await fakeSession();
+  await host.hooks['session:context'](ctx('s-ts-note', [toolMsg]));
+  const p = ctx('s-ts-note', [userMsg('m7')]);
+  await host.hooks['session:context'](p);
+  assert.deepEqual(p.system, [{ type: 'text', text: 'base' }, { type: 'text', text: 'TS' }]);
+});
+
+await check('hooks send the right stdin payloads to the scripts', async () => {
+  // catches: a hardcoded wrong trigger or source reaching the bash hooks
+  const { host } = await fakeSession();
+  await host.hooks['session:context'](ctx('s-stdin', [toolMsg]));
+  await host.hooks['session:compaction'](ctx('s-stdin', [toolMsg]));
+  assert.ok(runs('session-context.sh').some((l) => l.includes('"session_id":"s-stdin"') && l.includes('"source":"startup"')));
+  assert.ok(runs('pre-compact-backup.sh').some((l) => l.includes('"session_id":"s-stdin"') && l.includes('"trigger":"auto"')));
 });
 
 await check('context with no messages does not crash and does not stamp', async () => {
@@ -477,6 +495,39 @@ await check('idle with a red gate posts a synthetic message, 3 times then stops'
   assert.equal(runs('stop-gate.sh').filter((l) => l.includes('"s-red"')).length, 3, 'the valve skips the gate itself');
   await idle(host, 's-red-sibling');
   assert.equal(synthetic.length, 4, 'a sibling session has its own valve');
+  rmSync(denyFlag, { force: true });
+});
+
+await check('a new user message reopens the valve after 3 red idles', async () => {
+  // catches: the valve staying shut for the rest of the session
+  const { host, synthetic } = await fakeSession();
+  writeFileSync(denyFlag, '');
+  for (let i = 0; i < 4; i++) await idle(host, 's-reopen');
+  assert.equal(synthetic.length, 3, 'the 4th idle is valved');
+  await host.hooks['session:context'](ctx('s-reopen', [userMsg('r1')]));
+  await idle(host, 's-reopen');
+  assert.equal(synthetic.length, 4, 'a new user message reopens the gate');
+  rmSync(denyFlag, { force: true });
+});
+
+await check('a rejected synthetic does not count toward the valve', async () => {
+  // catches: incrementing before the nudge resolves
+  const { host, synthetic } = await fakeSession();
+  const real = (host.api as any).session.synthetic;
+  (host.api as any).session.synthetic = async () => {
+    throw new Error('boom');
+  };
+  writeFileSync(denyFlag, '');
+  const err = console.error;
+  console.error = () => {};
+  try {
+    for (let i = 0; i < 3; i++) await idle(host, 's-reject');
+  } finally {
+    console.error = err;
+  }
+  (host.api as any).session.synthetic = real;
+  await idle(host, 's-reject');
+  assert.equal(synthetic.length, 1, 'three failed nudges must not close the valve');
   rmSync(denyFlag, { force: true });
 });
 

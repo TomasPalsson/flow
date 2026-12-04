@@ -201,6 +201,27 @@ function denyError(reason: string) {
 
 // ── Handlers, one per opencode hook ─────────────────────────────────────────
 
+const sessionNotes = async (c: Ctx, id: string) =>
+  (
+    await runAll(
+      ['session-context.sh', 'codebase-map.sh', 'worklog-hook.sh'],
+      { session_id: id, source: 'startup', cwd: c.root },
+      c.root
+    )
+  ).notes;
+
+const turnNotes = async (c: Ctx, id: string) =>
+  (await runAll(['turn-stamp.sh'], { session_id: id, cwd: c.root }, c.root)).notes;
+
+const compactNotes = async (c: Ctx, id: string) =>
+  (
+    await runAll(
+      ['pre-compact-backup.sh', 'postcompact-context.sh'],
+      { session_id: id, trigger: 'auto', cwd: c.root },
+      c.root
+    )
+  ).notes;
+
 // SessionStart. opencode has no session-start event, so the context is pushed
 // on the first LLM request of each session and de-duped by session id.
 const onSystemTransform = (c: Ctx) => (input: Bag, output: { system: string[] }) =>
@@ -208,11 +229,7 @@ const onSystemTransform = (c: Ctx) => (input: Bag, output: { system: string[] })
     const id = input.sessionID;
     if (!id || c.seen.has(id)) return;
     c.seen.add(id);
-    const { notes } = await runAll(
-      ['session-context.sh', 'codebase-map.sh', 'worklog-hook.sh'],
-      { session_id: id, source: 'startup', cwd: c.root },
-      c.root
-    );
+    const notes = await sessionNotes(c, id);
     // Mutate in place — opencode reads the original array, not a reassignment.
     for (const n of notes) output.system.push(n);
   });
@@ -220,11 +237,7 @@ const onSystemTransform = (c: Ctx) => (input: Bag, output: { system: string[] })
 // UserPromptSubmit.
 const onChatMessage = (c: Ctx) => (input: Bag, output: { parts: Bag[] }) =>
   c.guard('turn-stamp', async () => {
-    const { notes } = await runAll(
-      ['turn-stamp.sh'],
-      { session_id: input.sessionID, cwd: c.root },
-      c.root
-    );
+    const notes = await turnNotes(c, input.sessionID);
     for (const n of notes) output.parts.push({ type: 'text', text: n });
   });
 
@@ -289,11 +302,7 @@ const onPostTool = (c: Ctx) => (input: ToolInput, output: ToolOutput) =>
 const onCompacting =
   (c: Ctx) => (input: Bag, output: { context: string[]; prompt?: string }) =>
     c.guard('pre-compact', async () => {
-      const { notes } = await runAll(
-        ['pre-compact-backup.sh', 'postcompact-context.sh'],
-        { session_id: input.sessionID, trigger: 'auto', cwd: c.root },
-        c.root
-      );
+      const notes = await compactNotes(c, input.sessionID);
       for (const n of notes) output.context.push(n);
     });
 
@@ -334,8 +343,8 @@ const stopGate = (c: Ctx, id: string, nudge: (reason: string) => Promise<unknown
         st.consecutive = 0;
         return;
       }
-      st.consecutive += 1;
       await nudge(v.reason);
+      st.consecutive += 1;
     } finally {
       st.inFlight = false;
       c.stop.set(id, st);
@@ -393,16 +402,33 @@ function v1Args(input?: Bag | null): Bag {
 const textOf = (content: Bag[] = []) =>
   content.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
 
+const pushNotes = (system: Bag[], notes: string[]) => {
+  for (const text of notes) system.push({ type: 'text', text });
+};
+
+const onContext = (c: Ctx) => {
+  const stamped = new Set<string>();
+  return (p: Bag) =>
+    c.guard('session-context', async () => {
+      if (!c.seen.has(p.sessionID)) {
+        c.seen.add(p.sessionID);
+        pushNotes(p.system, await sessionNotes(c, p.sessionID));
+      }
+      const last = p.messages?.at(-1);
+      if (last?.role !== 'user' || !last.id || stamped.has(last.id)) return;
+      stamped.add(last.id);
+      const st = c.stop.get(p.sessionID);
+      if (st) st.consecutive = 0;
+      pushNotes(p.system, await turnNotes(c, p.sessionID));
+    });
+};
+
 export default {
   id: 'flow',
-    async setup(api: Bag) {
+  async setup(api: Bag) {
     const c = makeCtx(api.location.directory, {});
     const pre = onPreTool(c);
     const post = onPostTool(c);
-    const stamped = new Set<string>();
-    const pushNotes = (system: Bag[], notes: string[]) => {
-      for (const text of notes) system.push({ type: 'text', text });
-    };
 
     const handles = [
       await api.tool.hook('execute.before', (p: Bag) =>
@@ -427,32 +453,10 @@ export default {
         const added = output.output.slice(original.length);
         if (added && Array.isArray(p.result.content)) p.result.content.push({ type: 'text', text: added });
       }),
-      await api.session.hook('context', (p: Bag) =>
-        c.guard('session-context', async () => {
-          if (!c.seen.has(p.sessionID)) {
-            c.seen.add(p.sessionID);
-            const { notes } = await runAll(
-              ['session-context.sh', 'codebase-map.sh', 'worklog-hook.sh'],
-              { session_id: p.sessionID, source: 'startup', cwd: c.root },
-              c.root
-            );
-            pushNotes(p.system, notes);
-          }
-          const last = p.messages?.at(-1);
-          if (last?.role !== 'user' || !last.id || stamped.has(last.id)) return;
-          stamped.add(last.id);
-          const { notes } = await runAll(['turn-stamp.sh'], { session_id: p.sessionID, cwd: c.root }, c.root);
-          pushNotes(p.system, notes);
-        })
-      ),
+      await api.session.hook('context', onContext(c)),
       await api.session.hook('compaction', (p: Bag) =>
         c.guard('pre-compact', async () => {
-          const { notes } = await runAll(
-            ['pre-compact-backup.sh', 'postcompact-context.sh'],
-            { session_id: p.sessionID, trigger: 'auto', cwd: c.root },
-            c.root
-          );
-          pushNotes(p.system, notes);
+          pushNotes(p.system, await compactNotes(c, p.sessionID));
         })
       ),
       await api.session.hook('experimental.idle', async (p: Bag) => {
