@@ -113,7 +113,7 @@ Then, in order:
 5. Issue runs: moment 2 per [`issue-refs.md`](../shared/issue-refs.md) §4 at merge, marker checked first.
 6. Delete `.claude/fix-diagnosis.local.md` if you wrote one.
 
-Report the verdict as one of three, never a checkbox: **verified** (reproduction green and the test was observed red-then-green) · **partial** (suite green but a check was not run — the PR stays draft) · **failed**.
+The final message follows [`final-report.md`](../shared/final-report.md). Report the verdict as one of three, never a checkbox: **verified** (reproduction green and the test was observed red-then-green) · **partial** (suite green but a check was not run — the PR stays draft) · **failed**.
 
 ## `--loop` — only for a long grind
 

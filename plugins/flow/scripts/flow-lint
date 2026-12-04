@@ -235,6 +235,20 @@ jlist() { # comma-separated -> json array of strings
 # ~110ms (a shim, a scanned binary, a slow FS) that pushed a 200-line TASKS.md
 # past the router's 30s timeout, and every state read scan-failed.
 R_TRIM=""
+# squash_commit <base> <comma-separated files> — newest commit in base..HEAD that
+# touches every file; empty when none (or no files).
+squash_commit() {
+  local sq_f sq_c sq_ok sq_any=0
+  for sq_c in $(git -C "$TOPLEVEL" log --format=%h "$1..HEAD" 2>/dev/null); do
+    sq_ok=1
+    for sq_f in ${2//,/ }; do
+      sq_any=1
+      [ -n "$(git -C "$TOPLEVEL" show --name-only --format= "$sq_c" -- "$sq_f" 2>/dev/null)" ] || { sq_ok=0; break; }
+    done
+    [ "$sq_ok" -eq 1 ] && [ "$sq_any" -eq 1 ] && { printf '%s' "$sq_c"; return; }
+  done
+}
+
 trim_var() {
   R_TRIM=$1
   while :; do
@@ -973,7 +987,14 @@ if [ "$GIT_OK" -eq 1 ] && [ -n "$H_BASE" ]; then
         if ! git rev-parse --verify -q "$sha^{commit}" >/dev/null 2>&1; then
           add_err "$ln" "$id" "done-sha-unknown" "TASKS.md claims $id done at $sha — no such commit in this repo" "uncheck $id and re-run it, or correct the sha to a real commit"
         elif ! git merge-base --is-ancestor "$sha" HEAD >/dev/null 2>&1; then
-          add_err "$ln" "$id" "done-sha-unreachable" "TASKS.md claims $id done at $sha — not on this branch" "uncheck $id and run it here, or check out the branch that has $sha"
+          # a squash merge leaves the ticked sha off this branch; a commit in
+          # Base..HEAD touching all of the task's files: is the likely stand-in.
+          sq=$(squash_commit "$H_BASE" "${T_FILES[$i]}")
+          if [ -n "$sq" ]; then
+            add_warn "$ln" "$id" "done-sha-squashed" "TASKS.md claims $id done at $sha — not on this branch, but $sq here touches all of its files: (squash merge?)" "re-tick $id with it: flow tick $id --sha $sq"
+          else
+            add_err "$ln" "$id" "done-sha-unreachable" "TASKS.md claims $id done at $sha — not on this branch" "uncheck $id and run it here, or check out the branch that has $sha"
+          fi
         elif git merge-base --is-ancestor "$sha" "$H_BASE" >/dev/null 2>&1; then
           add_err "$ln" "$id" "done-sha-before-base" "TASKS.md claims $id done at $sha, which is at or before Base: $H_BASE" "uncheck $id — nothing was committed for it since Base"
         else

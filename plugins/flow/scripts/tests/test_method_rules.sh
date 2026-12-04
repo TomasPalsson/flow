@@ -17,9 +17,9 @@ t_methrule_no_inline_commit_message_or_body_in_flow_skills() {
 	assert_eq "$bad" "" "no 'commit -m \"' or '--body \"' in flow skills or agents"
 }
 
-t_methrule_commit_prescribes_quoted_heredoc() {
-	mr_has "$MR_SKILLS/next/SKILL.md" "git commit -F - -- <each path in files:> <<'EOF'" "next SKILL commit via -F -"
-	mr_has "$MR_SKILLS/next/execution-prompt.md" "git commit -F - -- <each path in files:> <<'EOF'" "execution-prompt commit via -F -"
+t_methrule_commit_message_from_a_file() {
+	mr_has "$MR_SKILLS/next/SKILL.md" "git commit -F <file> -- <each path in files:>" "next SKILL commit via -F <file>"
+	mr_has "$MR_SKILLS/next/execution-prompt.md" "git commit -F <file> -- <each path in files:>" "execution-prompt commit via -F <file>"
 }
 
 t_methrule_pr_and_issue_bodies_come_from_a_file() {

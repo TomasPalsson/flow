@@ -301,6 +301,55 @@ t_flowlint_by_user_external_task_skips_the_join() {
 	rm -rf "$d"
 }
 
+# After a squash merge the ticked sha lives only on the merged-away branch.
+# _squash_repo <main-file>: T001 (files: src/a.py) is ticked at a commit on a
+# side branch that touched src/a.py; this branch has its own commit touching
+# <main-file>.
+_squash_repo() {
+	local d base sha_side
+	d=$(tmp_repo)
+	(
+		cd "$d" || exit 1
+		mkdir -p src .specs/001-x
+		base=$(git rev-parse --short HEAD)
+		git switch -qc side
+		printf 's\n' >src/a.py
+		git add -A && git commit -qm side
+		sha_side=$(git rev-parse --short HEAD)
+		git switch -q -
+		mkdir -p src
+		printf 'a\n' >"$1"
+		git add -A && git commit -qm squashed
+		{
+			printf '# Tasks — x\n'
+			printf 'Spec: spec.md · Base: %s · Route: dispatch · Test: `true`\n\n' "$base"
+			printf '## Phase 1 — p\nGoal: g\nIndependent test: `true`\n'
+			printf -- '- [x] T001 make a — files: src/a.py — verify: `true` — done: %s\n' "$sha_side"
+			printf '\n## Gates\n- [ ] G001 clean — verify: `true`\n'
+		} >.specs/001-x/TASKS.md
+	) >/dev/null 2>&1
+	printf '%s' "$d"
+}
+
+t_flowlint_squash_merged_sha_warns_with_the_merged_commit() {
+	local d
+	d=$(_squash_repo src/a.py)
+	OUT=$(cd "$d" && bash "$FLOW_LINT" .specs/001-x/TASKS.md 2>&1)
+	assert_contains "$OUT" "done-sha-squashed" "the squash warning is named"
+	assert_contains "$OUT" "$(git -C "$d" rev-parse --short HEAD)" "it names the commit on this branch"
+	assert_not_contains "$OUT" "done-sha-unreachable" "the unreachable error is gone"
+	rm -rf "$d"
+}
+
+t_flowlint_sha_from_an_unmerged_sibling_branch_is_still_an_error() {
+	local d
+	d=$(_squash_repo src/other.py)
+	OUT=$(cd "$d" && bash "$FLOW_LINT" .specs/001-x/TASKS.md 2>&1)
+	assert_contains "$OUT" "done-sha-unreachable" "no commit here touched the files: so it stays an error"
+	assert_not_contains "$OUT" "done-sha-squashed" "and is not softened to a warning"
+	rm -rf "$d"
+}
+
 t_flowlint_tick_at_or_before_base() {
 	local d
 	d=$(_lying_repo)

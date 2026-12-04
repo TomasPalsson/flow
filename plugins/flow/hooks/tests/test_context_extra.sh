@@ -49,3 +49,10 @@ t_ctx_extra_harness_next_line_appended() {
 	assert_eq "$first" "Next: /flow:spec" "flow next line: printed"
 	assert_contains "$OUT" "Why: nothing in flight" "flow next line: why printed"
 }
+
+t_ctx_extra_prints_auto_mode_and_worktree_guard_lines() {
+	d=$(tmp_repo)
+	run_hook "$SCAN_DIR/session-context.sh" '{"session_id":"ctx-lines"}' CLAUDE_PROJECT_DIR="$d"
+	assert_contains "$OUT" "flow: if auto mode denies a call, do not rephrase or route around it." "auto-mode line printed"
+	assert_contains "$OUT" "flow: in a worktree-isolated session run plain single commands" "worktree-guard line printed"
+}

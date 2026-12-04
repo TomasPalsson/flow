@@ -2686,6 +2686,22 @@ t_wf_z3_plan_review_and_research_sweep_preflight() {
 	assert_eq "$(_wf_z3_calls)" "0" "wf z3: research-sweep dispatches nothing without a question"
 }
 
+# Workflow args can arrive as a string or not at all; both must refuse, not throw or run on "undefined".
+t_wf_non_object_args_refuse() {
+	local logagent='async function agent(p, o) { process.stderr.write("CALL " + o.label + "\n"); return null }'
+	local wf a
+	for wf in research-sweep.js review-diff.js; do
+		for a in "'question: x'" "undefined" "''"; do
+			_wf_z3_run "$wf" "$a" <<<"$logagent"
+			assert_eq "$(_wf_json_field "$OUT" 'j.started')" "false" "wf args: $wf with args=$a returns started:false"
+			assert_eq "$(_wf_json_field "$OUT" 'j.reason')" "missing-arg" "wf args: $wf with args=$a is missing-arg"
+			assert_eq "$(_wf_z3_calls)" "0" "wf args: $wf with args=$a dispatches nothing"
+		done
+		assert_contains "$(_wf_json_field "$OUT" 'j.next')" "flow:${wf%.js}" "wf args: $wf next names the call"
+	done
+}
+
+
 # A one-wave or two-wave build-slices body for the F59/F60 cases: every task briefs, implements and reviews
 # cleanly unless the case overrides it. $1 is extra JS placed first in agent().
 _wf_z3_bs_body() {

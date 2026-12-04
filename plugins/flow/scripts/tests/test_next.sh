@@ -1327,6 +1327,8 @@ t_next_ignores_review_and_verify_dirs() {
 	OUT=$(git -C "$proj" check-ignore .specs/001-x/review/a .specs/001-x/verify/a .specs/archive/2026-01-01-001-y/verify/a .specs/001-x/spec.md | tr '\n' ' ')
 	assert_eq "$OUT" ".specs/001-x/review/a .specs/001-x/verify/a .specs/archive/2026-01-01-001-y/verify/a " "flow next git-ignores every review/ and verify/ under .specs, nothing else"
 	nx_cli_in "$proj" "$home" next --json
-	assert_eq "$(grep -c . "$proj/.specs/.gitignore")" "2" "the ignore lines are written once"
+	assert_eq "$(grep -c . "$proj/.specs/.gitignore")" "3" "the ignore lines are written once"
+	assert_contains "$(cat "$proj/.specs/.gitignore")" ".next-call-count" "the call counter is git-ignored"
+	assert_eq "$(git -C "$proj" check-ignore .specs/.current | wc -l | tr -d ' ')" "0" ".current stays tracked-able"
 	rm -rf "$home" "$proj"
 }

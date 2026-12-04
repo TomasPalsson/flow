@@ -236,6 +236,9 @@ $_HOOK_PRUNE_DIRS
 EOF
 	args=("${args[@]}" ')' -prune -o -type f -newer "$stamp" -print)
 	find "${args[@]}" 2>/dev/null | while IFS= read -r f; do
+		# Other sessions' worktrees nested in the repo: relative to the start, so
+		# a project dir that is itself a worktree is not excluded wholesale.
+		case "${f#"$start"}" in */.claude/worktrees/* | .claude/worktrees/*) continue ;; esac
 		hook_excluded_path "$f" || printf '%s\n' "$f"
 	done
 }

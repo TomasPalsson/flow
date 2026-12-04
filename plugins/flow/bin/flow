@@ -176,6 +176,8 @@ ${C.accent}Commands:${C.reset}
   use <NNN-slug>                                    Point .specs/.current at one feature
   archive [<slug>]                                  Move a shipped, merged feature to .specs/archive/<date>-<slug>
                                                      (refuses an existing target), append the LEDGER line
+  worktree-close [<path>] [--dry-run]               Close a merged linked worktree without --force (squash-merge
+                                                     aware, ignores flow bookkeeping files); prints "cd <main>"
   pass                                              Exit 0 when a PASS-<sha>.md covers HEAD
                                                      for the active feature, 1 otherwise
   stealth [<store>] [--check [--offline] [--json]]  Move .specs/ into a private store repo
@@ -3151,7 +3153,7 @@ function cmdStatusline(argv) {
 // Main
 // ─────────────────────────────────────────────────────────────────────────────
 
-const COMMANDS = ['doctor', 'init', 'install', 'check', 'skills-lint', 'next', 'lint', 'tick', 'finish', 'digest', 'use', 'stealth', 'publish', 'loop', 'eval', 'tutorial', 'off', 'on', 'statusline', 'pass', 'archive'];
+const COMMANDS = ['doctor', 'init', 'install', 'check', 'skills-lint', 'next', 'lint', 'tick', 'finish', 'digest', 'use', 'stealth', 'publish', 'loop', 'eval', 'tutorial', 'off', 'on', 'statusline', 'pass', 'archive', 'worktree-close'];
 
 // Declared flags per subcommand (F128). An unknown flag stops the command
 // before any state is computed: a mistyped `--peek` would otherwise move the
@@ -3172,6 +3174,7 @@ const FLAG_SPECS = {
   publish: { flags: ['--dry-run'], usage: 'flow publish [--dry-run]' },
   pass: { flags: [], usage: 'flow pass' },
   archive: { flags: [], usage: 'flow archive [<slug>]' },
+  'worktree-close': { flags: ['--dry-run'], usage: 'flow worktree-close [<path>] [--dry-run]' },
   off: { flags: ['--unsafe'], usage: 'flow off [<dir>] [--unsafe]' },
   on: { flags: ['--unsafe'], usage: 'flow on [<dir>]' },
   statusline: { flags: ['--refresh', '--install', '--print', '--no-color', '--force'], usage: 'flow statusline [--refresh] [--install] [--print] [--no-color] [--force]' },
@@ -3298,6 +3301,7 @@ function main() {
   }
   else if (cmd === 'publish') process.exit(require('./lib/publish.js').run(rest, gitToplevel(process.cwd()) || process.cwd(), { stdout, stderr }, process.env));
   else if (cmd === 'archive') process.exit(require('./lib/archive.js').run(rest, gitToplevel(process.cwd()) || process.cwd(), { stdout, stderr }, process.env));
+  else if (cmd === 'worktree-close') process.exit(require('./lib/worktree-close.js').run(rest, process.cwd(), { stdout, stderr }, process.env));
   else if (cmd === 'pass') {
     const r = require('./lib/router.js').passCommand(gitToplevel(process.cwd()) || process.cwd());
     stdout.write(`${r.message}\n`);
