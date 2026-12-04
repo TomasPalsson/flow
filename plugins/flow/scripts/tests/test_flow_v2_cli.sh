@@ -289,6 +289,59 @@ t_v2_tick_refuses_when_its_files_were_never_committed() {
 	rm -rf "$home" "$proj"
 }
 
+# v2_evidence_repo — v2_repo with Base moved to HEAD and a T000 whose only
+# file is a git-ignored verify/ artifact (the baseline capture).
+v2_evidence_repo() {
+	local d head
+	d=$(v2_repo | cut -d' ' -f1)
+	head=$(git -C "$d" rev-parse --short HEAD)
+	sed -e "s/Base: [0-9a-f]*/Base: $head/" \
+		-e 's|^- \[ \] T002|- [ ] T000 baseline — files: .specs/001-x/verify/baseline-tests.txt — verify: `true`\n&|' \
+		"$d/.specs/001-x/TASKS.md" >"$d/t.tmp" && mv "$d/t.tmp" "$d/.specs/001-x/TASKS.md"
+	printf '**/verify/\n' >"$d/.specs/.gitignore"
+	mkdir -p "$d/.specs/001-x/verify"
+	printf '%s' "$d"
+}
+
+t_v2_tick_evidence_only_task_ticks_at_head_without_a_commit() {
+	local home proj
+	home=$(tmp_dir)
+	proj=$(v2_evidence_repo)
+	printf '5 passed\n' >"$proj/.specs/001-x/verify/baseline-tests.txt"
+	v2_cli_in "$proj" "$home" tick T000
+	assert_rc 0 "a T task whose files: are all git-ignored ticks without a commit"
+	OUT=$(grep '^- \[x\] T000' "$proj/.specs/001-x/TASKS.md" || true)
+	assert_contains "$OUT" " — done: $(git -C "$proj" rev-parse --short HEAD)" "the line records HEAD"
+	rm -rf "$home" "$proj"
+}
+
+t_v2_tick_evidence_only_task_needs_its_file_non_empty() {
+	local home proj
+	home=$(tmp_dir)
+	proj=$(v2_evidence_repo)
+	v2_cli_in "$proj" "$home" tick T000
+	assert_rc 1 "a missing evidence file refuses"
+	assert_contains "$ERR" "baseline-tests.txt" "the message names the missing file"
+	: >"$proj/.specs/001-x/verify/baseline-tests.txt"
+	v2_cli_in "$proj" "$home" tick T000
+	assert_rc 1 "an empty evidence file refuses"
+	assert_contains "$ERR" "baseline-tests.txt" "the message names the empty file"
+	rm -rf "$home" "$proj"
+}
+
+t_v2_tick_mixed_ignored_and_tracked_files_still_need_a_commit() {
+	local home proj
+	home=$(tmp_dir)
+	proj=$(v2_evidence_repo)
+	printf '5 passed\n' >"$proj/.specs/001-x/verify/baseline-tests.txt"
+	sed 's|verify/baseline-tests.txt — verify|verify/baseline-tests.txt, README.md — verify|' "$proj/.specs/001-x/TASKS.md" >"$proj/t.tmp" &&
+		mv "$proj/t.tmp" "$proj/.specs/001-x/TASKS.md"
+	v2_cli_in "$proj" "$home" tick T000
+	assert_rc 1 "one non-ignored file keeps the commit requirement"
+	assert_contains "$ERR" "HEAD is still Base" "the Base refusal stands"
+	rm -rf "$home" "$proj"
+}
+
 t_v2_tick_by_user_answers_a_task_whose_files_live_outside_the_repo() {
 	local home proj set
 	home=$(tmp_dir)

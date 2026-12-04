@@ -90,7 +90,7 @@ const testCmd = args.testCmd
 const requestedIds = args.ids || args.slices
 const scriptsDir = args.scriptsDir || '$HOME/.claude/scripts'
 const promptsDir = args.promptsDir || scriptsDir + '/../workflows/prompts'
-const MAX_PARALLEL = 4 // skills/next/SKILL.md: "at most 4 in parallel"
+const MAX_PARALLEL = 3 // 4 parallel builds overloaded the Mac
 // Generated artifacts live in the feature's own review/ (git-ignored as `.specs/*/review/`).
 const reviewDir = args.reviewDir || (String(tasks || '').replace(/\/?[^/]*$/, '') || '.') + '/review'
 const repoRoot = args.repoRoot

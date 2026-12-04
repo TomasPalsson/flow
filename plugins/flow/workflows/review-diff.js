@@ -73,6 +73,10 @@ const SEVERITY_RANK = {
 }
 function rankOf(sev) { return SEVERITY_RANK[String(sev || '').toLowerCase()] }
 
+const NEXT_CALL = 'Workflow({ name: "flow:review-diff", args: { base: "<Base sha>", head: "HEAD", repoRoot: "<absolute path printed by git rev-parse --show-toplevel>" } })'
+function refusal(reason, missing, extra) { return Object.assign({ started: false, reason: reason, missing: missing }, extra || {}, { next: NEXT_CALL }) }
+// args can arrive as a string or not at all; refuse instead of throwing on args.base.
+if (!args || typeof args !== 'object') { return refusal('missing-arg', ['base', 'repoRoot']) }
 const base = args.base
 const head = args.head || 'HEAD'
 // 'structure' and 'docs' run by default here (the whole-branch review) and are advisory: their
@@ -85,9 +89,7 @@ const reviewMd = args.reviewMd
 const scriptsDir = args.scriptsDir || '$HOME/.claude/scripts'
 const promptsDir = args.promptsDir || scriptsDir + '/../workflows/prompts'
 const repoRoot = args.repoRoot
-const NEXT_CALL = 'Workflow({ name: "flow:review-diff", args: { base: "<Base sha>", head: "HEAD", repoRoot: "<absolute path printed by git rev-parse --show-toplevel>" } })'
 function trimSlash(p) { return String(p || '').replace(/[\\/]+$/, '') }
-function refusal(reason, missing, extra) { return Object.assign({ started: false, reason: reason, missing: missing }, extra || {}, { next: NEXT_CALL }) }
 
 // Preflight: a missing or relative argument would be pasted into a command as "undefined" or run
 // in whatever directory the session is in, so nothing is dispatched until base and an absolute

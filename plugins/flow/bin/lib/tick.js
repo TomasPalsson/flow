@@ -86,6 +86,18 @@ function isExternal(root, files) {
   return files.length > 0 && files.every((f) => !git(root, ['ls-tree', '-r', '--name-only', 'HEAD', '--', f]).out);
 }
 
+// Evidence-only task: files: non-empty and every one ignored (the T000
+// baseline's verify/ artifact). There is nothing to commit, so HEAD is the sha.
+function isEvidenceOnly(root, files) {
+  return files.length > 0 && files.every((f) => git(root, ['check-ignore', '-q', '--', f]).ok);
+}
+
+function missingEvidence(root, files) {
+  return files.find((f) => {
+    try { return fs.statSync(path.resolve(root, f)).size === 0; } catch { return true; }
+  });
+}
+
 function filesOf(line) {
   const seg = line.split('—').map((s) => s.trim()).find((s) => s.startsWith('files:'));
   return seg ? seg.slice('files:'.length).split(',').map((s) => s.trim()).filter(Boolean) : [];
@@ -267,12 +279,15 @@ function run(argv, root, io, env) {
 
   // "something was committed": HEAD must have moved past the plan's Base.
   const base = (raw.match(/^Base:\s*(\S+)/m) || raw.match(/Base:\s*(\S+)/) || [])[1];
-  if (!isHuman && base && base !== 'none' && base === head.out) {
+  const evidence = !isHuman && isEvidenceOnly(root, filesOf(lines[hit]));
+  const gone = evidence && missingEvidence(root, filesOf(lines[hit]));
+  if (gone) return fail(stderr, `${id} evidence file ${gone} is missing or empty`, `write ${gone} (it is ignored, so it is not committed), then flow tick ${id}`);
+  if (!isHuman && !evidence && base && base !== 'none' && base === head.out) {
     return fail(stderr, `HEAD is still Base: ${base} — nothing was committed for ${id}`,
       `commit ${id}'s work first, then flow tick ${id}`);
   }
 
-  const r = resolveSha(root, { id, line: lines[hit], base, head: head.out, shaArg, isHuman, by });
+  const r = evidence && !shaArg ? { sha: head.out } : resolveSha(root, { id, line: lines[hit], base, head: head.out, shaArg, isHuman, by });
   if (r.error) return fail(stderr, r.error, r.fix);
   const sha = r.sha;
 

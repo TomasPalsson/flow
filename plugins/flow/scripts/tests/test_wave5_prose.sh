@@ -60,8 +60,8 @@ t_v2_next_dispatch_caps() {
 	body=$(cat "$NEXT_SKILL")
 	assert_contains "$body" 'in one message' \
 		"next/SKILL.md dispatches a wave's [P] tasks in one message"
-	assert_contains "$body" '4 in parallel' \
-		"next/SKILL.md caps a wave at 4 parallel subagents"
+	assert_contains "$body" '3 in parallel' \
+		"next/SKILL.md caps a wave at 3 parallel subagents"
 	assert_contains "$body" 'only the brief path' \
 		"next/SKILL.md hands a subagent only its brief path"
 }

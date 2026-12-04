@@ -203,6 +203,25 @@ t_hookout_git_managed_uses_the_turn_scoped_rule() {
 	rm -rf "$repo"
 }
 
+t_hookout_changed_since_skips_nested_claude_worktrees() {
+	local repo s lib sid stamp
+	repo=$(tmp_repo)
+	lib=$(_ho_lib)
+	sid="ho-nwt-$$"
+	stamp="${TMPDIR:-/tmp}/claude-turn-$sid"
+	: >"$stamp"
+	touch -t 202006010000 "$stamp"
+	mkdir -p "$repo/src" "$repo/.claude/worktrees/x/src"
+	: >"$repo/src/a.ts"
+	: >"$repo/.claude/worktrees/x/src/b.ts"
+	s=$(_ho_script "$repo" cs.sh 'hook_changed_since "$STAMP"')
+	run_hook "$s" "{\"session_id\":\"$sid\"}" HOOKOUT_LIB="$lib" CLAUDE_PROJECT_DIR="$repo" STAMP="$stamp"
+	assert_contains "$OUT" "$repo/src/a.ts" "t_hookout_changed_since_skips_nested_claude_worktrees keeps a normal file"
+	assert_not_contains "$OUT" "/.claude/worktrees/" "t_hookout_changed_since_skips_nested_claude_worktrees drops nested worktree files"
+	rm -f "$stamp"
+	rm -rf "$repo"
+}
+
 t_hookout_changed_since_prunes_noise_and_ignored() {
 	local repo s lib sid stamp
 	repo=$(tmp_repo)

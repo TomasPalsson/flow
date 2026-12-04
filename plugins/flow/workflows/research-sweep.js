@@ -76,14 +76,15 @@ const SANITIZE_RULE = 'Queries never contain hostnames, IPs, internal file paths
   'Search the error class or the generic concept instead.'
 const VERBATIM_RULE = 'Each WebFetch prompt asks for the exact sentences on the page that bear on the claim, quoted verbatim.'
 
+// Preflight: args can arrive as a string or not at all, and without a question the decompose agent
+// would be asked about the text "undefined".
+if (!args || typeof args !== 'object' || !args.question) {
+  return { started: false, reason: 'missing-arg', missing: ['question'], next: 'Workflow({ name: "flow:research-sweep", args: { question: "<the question to research>" } })' }
+}
+
 const question = args.question
 const angleCount = (args.angles !== undefined) ? args.angles : 5
 const sourcesPerAngle = (args.sourcesPerAngle !== undefined) ? args.sourcesPerAngle : 8
-
-// Preflight: without a question the decompose agent would be asked about the text "undefined".
-if (!question) {
-  return { started: false, reason: 'missing-arg', missing: ['question'], next: 'Workflow({ name: "flow:research-sweep", args: { question: "<the question to research>" } })' }
-}
 
 const decomposition = await agent(
   'Decompose this research question into ' + angleCount + ' distinct, non-overlapping angles: ' + question +

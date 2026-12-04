@@ -122,6 +122,9 @@ if [ -f "$dir/.claude/flow.json" ] && have jq; then
 	fi
 fi
 
+_sc_print "flow: if auto mode denies a call, do not rephrase or route around it. If the denial says to reissue without a leading cd, retry once exactly as told. Otherwise skip that step, finish the independent work, and end the turn with the denied command as one '! <cmd>' line plus one sentence of why it needs the user."
+_sc_print "flow: in a worktree-isolated session run plain single commands: no git -C, no cd \$VAR, no heredocs, pipes, && chains or xargs feeding git. Write a commit message to a file and use git commit -F <file> -- <paths>."
+
 # --- PROGRESS.md (LAST — whatever budget of 20 remains) ------------------
 # Skipped entirely when it still equals the init template (ignoring
 # whitespace): a freshly-scaffolded repo has nothing to say yet.
