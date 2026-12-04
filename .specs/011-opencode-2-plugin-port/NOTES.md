@@ -25,3 +25,4 @@
 - Discovered: .specs/.gitignore hides verify/, so CHK001/CHK002 evidence is not in the branch for a PR reviewer — defer
 - Ruling: flow.ts is 491 lines, over the 400-line size guard (394 at Base). Not split in this spec: the install is a single symlinked file (007 D-02) and a second module changes the install path, which needs its own live load check. Left for a human: split v2 `setup` into its own module, or accept the size
 - Ruling: review-diff ran without its lens prompt files ($HOME/.claude/workflows/prompts/ does not exist), so the lenses used their built-in default protocol
+- Ruling: PR opened ready for review, not draft: the user's global CLAUDE.md says PRs are never drafts and overrides skill instructions (the --finish rule says draft)
