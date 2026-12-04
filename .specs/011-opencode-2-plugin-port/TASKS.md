@@ -1,5 +1,6 @@
 # Tasks — opencode 2 plugin port
 Approved: 2026-12-04 by user
+Verified: 2026-12-04 by user (pre-approved: /flow:next --finish)
 Spec: none · Design: none · Base: 9035175 · Route: oneshot · Test: `bun plugins/flow/opencode/flow.test.ts`
 
 Context: opencode 2.4.3 refuses `plugins/flow/opencode/flow.ts` ("Plugin must export a default definition with an id and an effect or setup function."). v2 wants `{ id, setup }`; v1 wants `{ id, server }`. One default export carries both. The bash in `plugins/flow/hooks` stays the single source of truth (007 PREP D-01, D-02). No public v2 docs: shapes come from the binary (`~/.opencode/bin/opencode`) and the T001 probe.
