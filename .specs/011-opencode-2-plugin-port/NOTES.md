@@ -18,3 +18,10 @@
 - Discovered: plugins/flow/opencode/flow.ts:1 — header event map is v1-only and still says Stop has no blocking equivalent; v2 setup uses experimental.idle + synthetic — defer (docs)
 - Ruling: G001 changed from `flow check --fix --since 9035175` to the opencode test suite plus a bun build of flow.ts, because `flow check` exits 1 here ("No supported project file found": the repo has no package.json/pyproject) — same substitute as spec 009/010; the branch changes no file any shell suite covers
 - Ruling: G003 changed from `test -s verify/` (runs from the repo root, where verify/ does not exist) to test the two checkpoint evidence files by path
+- Discovered: plugins/flow/opencode/flow.ts:249 — v2 tools that run commands or write files other than `shell`/`edit`/`write` (e.g. code-mode `execute`) are not routed through git-guard.sh/spec-gate.sh; unknown whether their inner tool calls hit execute.before — predates change — defer
+- Discovered: plugins/flow/opencode/flow.ts:823 — a guard crash or hook timeout fails open, so a destructive call is allowed when git-guard.sh itself breaks (same as v1) — predates change — defer
+- Discovered: plugins/flow/opencode/flow.ts:352 — reviewer flagged the guard/log wrapper lines as not traceable to the request (makeCtx extraction) — predates change — defer
+- Discovered: plugins/flow/opencode/flow.ts:300 — the stopGate doc block still says opencode has no hook that can stop a turn; true for v1 only, v2 uses experimental.idle + synthetic — defer (docs)
+- Discovered: .specs/.gitignore hides verify/, so CHK001/CHK002 evidence is not in the branch for a PR reviewer — defer
+- Ruling: flow.ts is 491 lines, over the 400-line size guard (394 at Base). Not split in this spec: the install is a single symlinked file (007 D-02) and a second module changes the install path, which needs its own live load check. Left for a human: split v2 `setup` into its own module, or accept the size
+- Ruling: review-diff ran without its lens prompt files ($HOME/.claude/workflows/prompts/ does not exist), so the lenses used their built-in default protocol
