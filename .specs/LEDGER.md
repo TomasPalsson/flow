@@ -1,1 +1,2 @@
 - 2026-09-22 · 010-autonomous-loop-on-ramp-yolo · PR #9 · merged 858dffb
+- 2026-12-04 · 011-opencode-2-plugin-port · merged df4704a
