@@ -352,31 +352,81 @@ const onIdle = (c: Ctx) => (payload: Bag) =>
 
 // ── The plugin ───────────────────────────────────────────────────────────────
 
+function makeCtx(root: string, client: Bag): Ctx {
+  const log = (message: string, level = 'info') =>
+    client.app?.log({ body: { service: 'flow', level, message } }).catch(() => {});
+
+  // A thrown hook is swallowed by opencode's loader and the gate silently
+  // vanishes. Every handler is wrapped so a bug surfaces as a log line instead
+  // of a harness that quietly stopped enforcing anything.
+  const guard: Ctx['guard'] = async (what, fn) => {
+    try {
+      return await fn();
+    } catch (e: any) {
+      if (e?.__flowDeny) throw e; // a real deny must propagate
+      await log(`${what} failed: ${e?.message ?? e}`, 'error');
+      return undefined;
+    }
+  };
+
+  // One plugin instance serves EVERY session in this directory, so all state
+  // is keyed by sessionID. A shared counter would let sibling sessions trip
+  // each other's wedge valve.
+  return { root, client, seen: new Set(), stop: new Map(), guard };
+}
+
+// opencode 2 tool names and input keys -> the v1 ones the handlers above speak.
+const V1_TOOL: Record<string, string> = { shell: 'bash', subagent: 'task' };
+
+function v1Args(input: Bag = {}): Bag {
+  const { path, ...rest } = input;
+  return path === undefined ? rest : { ...rest, filePath: path };
+}
+
+const textOf = (content: Bag[] = []) =>
+  content.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
+
 export default {
   id: 'flow',
+  // opencode 2. Registers only the tool guards; the rest of the v1 hooks arrive with later tasks.
+  async setup(api: Bag) {
+    const c = makeCtx(api.location.directory, {});
+    const pre = onPreTool(c);
+    const post = onPostTool(c);
+
+    const handles = [
+      await api.tool.hook('execute.before', (p: Bag) =>
+        pre(
+          { tool: V1_TOOL[p.tool] ?? p.tool, sessionID: p.sessionID, callID: p.id },
+          { args: v1Args(p.input) }
+        )
+      ),
+      await api.tool.hook('execute.after', async (p: Bag) => {
+        if (p.status !== 'completed') return;
+        const original = textOf(p.result.content);
+        const output: ToolOutput = { title: '', output: original, metadata: {} };
+        await post(
+          {
+            tool: V1_TOOL[p.tool] ?? p.tool,
+            sessionID: p.sessionID,
+            callID: p.id,
+            args: v1Args(p.input),
+          },
+          output
+        );
+        const added = output.output.slice(original.length);
+        if (added) p.result.content.push({ type: 'text', text: added });
+      }),
+    ];
+
+    return async () => {
+      for (const h of handles) await h.dispose();
+    };
+  },
   async server({ client, directory, worktree }: Bag) {
     const root = worktree || directory;
-
-    const log = (message: string, level = 'info') =>
-      client.app?.log({ body: { service: 'flow', level, message } }).catch(() => {});
-
-    // A thrown hook is swallowed by opencode's loader and the gate silently
-    // vanishes. Every handler is wrapped so a bug surfaces as a log line instead
-    // of a harness that quietly stopped enforcing anything.
-    const guard: Ctx['guard'] = async (what, fn) => {
-      try {
-        return await fn();
-      } catch (e: any) {
-        if (e?.__flowDeny) throw e; // a real deny must propagate
-        await log(`${what} failed: ${e?.message ?? e}`, 'error');
-        return undefined;
-      }
-    };
-
-    // One plugin instance serves EVERY session in this directory, so all state
-    // is keyed by sessionID. A shared counter would let sibling sessions trip
-    // each other's wedge valve.
-    const c: Ctx = { root, client, seen: new Set(), stop: new Map(), guard };
+    const c = makeCtx(root, client);
+    const guard = c.guard;
 
     return {
       'experimental.chat.system.transform': onSystemTransform(c),

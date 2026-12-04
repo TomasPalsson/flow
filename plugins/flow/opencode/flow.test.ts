@@ -7,7 +7,10 @@
  */
 
 import { strict as assert } from 'node:assert';
-import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import plugin, { interpret, runHook, toolInput } from './flow.ts';
 
 const ROOT = resolve(import.meta.dir, '..', '..', '..');
@@ -207,6 +210,94 @@ await check('system.transform injects once per session, not every request', asyn
 
 await check('event ignores everything that is not session.idle', async () => {
   await hooks.event({ event: { type: 'file.edited', properties: { file: '/a.ts' } } });
+});
+
+console.log('\nsetup() wires the opencode 2 host');
+
+const makeHost = (directory: string) => {
+  const hooks: Record<string, (p: any) => Promise<void>> = {};
+  const disposed: string[] = [];
+  const hook = (kind: string) => async (name: string, fn: (p: any) => Promise<void>) => {
+    hooks[`${kind}:${name}`] = fn;
+    return { dispose: () => void disposed.push(`${kind}:${name}`) };
+  };
+  return {
+    hooks,
+    disposed,
+    api: { location: { directory }, tool: { hook: hook('tool') }, session: { hook: hook('session') } },
+  };
+};
+const v2Host = makeHost(ROOT);
+const teardown: any = await (plugin as any).setup(v2Host.api);
+const before = (tool: string, input: any) =>
+  v2Host.hooks['tool:execute.before']({ tool, sessionID: 'v2-selfcheck', id: 'call_1', input });
+const after = async (tool: string, input: any, text: string, status = 'completed') => {
+  const result = { output: {}, content: [{ type: 'text', text }], metadata: {} };
+  await v2Host.hooks['tool:execute.after']({ tool, sessionID: 'v2-selfcheck', id: 'call_1', input, status, result });
+  return result;
+};
+const resetHard = ['git', 'reset', '--hard'].join(' ');
+
+await check('setup registers tool execute.before and execute.after', () => {
+  assert.equal(typeof v2Host.hooks['tool:execute.before'], 'function');
+  assert.equal(typeof v2Host.hooks['tool:execute.after'], 'function');
+});
+
+await check('execute.before on shell DENIES a destructive reset via the real git-guard', async () => {
+  // catches: not mapping shell -> bash, so the guard never sees the command
+  await assert.rejects(
+    () => before('shell', { command: resetHard, workdir: ROOT }),
+    (e: any) => /discards uncommitted work/.test(e.message)
+  );
+});
+
+await check('execute.before on shell allows an ordinary command', async () => {
+  // catches: denying every shell call
+  await before('shell', { command: 'ls -la', workdir: ROOT });
+});
+
+await check('execute.before ignores tools flow does not guard', async () => {
+  await before('read', { path: '/etc/hosts' });
+});
+
+await check('execute.after leaves a failed call untouched', async () => {
+  // catches: appending notes when status is not completed
+  const r = await after('write', { path: '/tmp/x.ts', content: 'x' }, 'boom', 'error');
+  assert.deepEqual(r.content, [{ type: 'text', text: 'boom' }]);
+});
+
+await check('execute.after appends a note as text content on a completed call', async () => {
+  // catches: replacing result.content, or writing to result.output where the model never reads it
+  const dir = mkdtempSync(join(tmpdir(), 'flow-v2-'));
+  try {
+    spawnSync('git', ['init', '-q'], { cwd: dir });
+    const file = join(dir, 'a.test.ts');
+    writeFileSync(file, "test.skip('x', () => {});\n");
+    const host = makeHost(dir);
+    await (plugin as any).setup(host.api);
+    const result = { output: {}, content: [{ type: 'text', text: 'Edited a.test.ts' }], metadata: {} };
+    await host.hooks['tool:execute.after']({
+      tool: 'edit',
+      sessionID: 'v2-note',
+      id: 'c',
+      status: 'completed',
+      result,
+      input: { path: file, oldString: "test('x'", newString: "test.skip('x'" },
+    });
+    const joined = result.content.map((p: any) => p.text).join('');
+    assert.ok(joined.startsWith('Edited a.test.ts'), 'original text must be kept');
+    assert.ok(joined.length > 'Edited a.test.ts'.length, `expected a note, got ${JSON.stringify(result.content)}`);
+    assert.ok(result.content.every((p: any) => p.type === 'text'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await check('teardown disposes every hook it registered', async () => {
+  // catches: forgetting dispose on one of the hooks
+  assert.equal(typeof teardown, 'function');
+  await teardown();
+  assert.deepEqual([...v2Host.disposed].sort(), ['tool:execute.after', 'tool:execute.before']);
 });
 
 console.log(failures === 0 ? '\nall checks passed' : `\n${failures} check(s) failed`);
