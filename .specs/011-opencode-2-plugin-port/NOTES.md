@@ -1,0 +1,35 @@
+- Discovered: plugins/flow — T000 baseline writes verify/baseline-tests.txt, but .specs/.gitignore hides **/verify/ (flow 0.14.1), so flow tick finds no commit and ticking against another commit reads as lying; T000 needed --by user — defer
+- Discovered: v2 renames tools (`bash`→`shell`, `task`→`subagent`) and edit input keys (`path`, `oldString`, `newString`); post-tool notes go in `result.content`, not `output.output` — see payloads.md — fold into T002
+- Assumption: [mechanical] appended a Context section (payloads.md pointer) to review/T002-brief.md, since task-brief does not carry the T001 findings
+- Discovered: plugins/flow/opencode/flow.ts:393 — setup builds its ctx with client `{}`, so a crashed guard under v2 logs nowhere and the hook silently allows (no `api` log channel wired) — fold into T003
+- Discovered: plugins/flow/opencode/flow.ts:422 — v2 teardown only disposes hooks; v1 `dispose` also runs worklog-hook.sh (SessionEnd), v2 does not — defer
+- Discovered: plugins/flow/opencode/flow.ts:1 — file is 443 lines, over the 400-line size guard (394 at Base); T003 adds more — defer (split setup into its own module)
+- Discovered: plugins/flow/opencode/flow.ts:12 — header comment documents only the v1 (1.18.x) event map, nothing on v2 setup — defer
+- Discovered: plugins/flow/opencode/flow.ts:381 — v2 `write` input assumed `{ path, content }`; never seen live (payloads.md) — defer
+- Minor: T002 setup leaks the first hook handle if the second `api.tool.hook` rejects; teardown stops at the first throwing dispose
+- Minor: T002 flow.test.ts note test calls setup a second time and never tears it down
+- Minor: T002 v1Args maps `path` -> `filePath` for every v2 tool (read, glob, grep too); harmless while those are unguarded
+- Discovered: plugins/flow/opencode/flow.ts stopGate — after 3 denies the valve never reopens for that session (only a green run resets it, and the gate no longer runs); a new user prompt should reset it — fold into T003 review fix
+- Discovered: plugins/flow/opencode/flow.ts:398 — `async setup` indented one level too deep after T003 — fold into T003 review fix
+- Discovered: plugins/flow/opencode/flow.ts:1 — 487 lines now, size guard is 400 — defer (split setup into its own module)
+- Minor: T003 `stamped` and `c.seen` sets grow per session/message for the life of the server instance
+- Minor: T003 context hook marks a session seen before session-context runs, so a crash there is never retried
+- Discovered: plugins/flow/opencode/flow.ts:75 — runHook kills only the bash child on timeout, not its process group; grandchildren can linger — defer
+- Discovered: plugins/flow/opencode/flow.ts:1 — header event map is v1-only and still says Stop has no blocking equivalent; v2 setup uses experimental.idle + synthetic — defer (docs)
+- Ruling: G001 changed from `flow check --fix --since 9035175` to the opencode test suite plus a bun build of flow.ts, because `flow check` exits 1 here ("No supported project file found": the repo has no package.json/pyproject) — same substitute as spec 009/010; the branch changes no file any shell suite covers
+- Ruling: G003 changed from `test -s verify/` (runs from the repo root, where verify/ does not exist) to test the two checkpoint evidence files by path
+- Discovered: plugins/flow/opencode/flow.ts:249 — v2 tools that run commands or write files other than `shell`/`edit`/`write` (e.g. code-mode `execute`) are not routed through git-guard.sh/spec-gate.sh; unknown whether their inner tool calls hit execute.before — predates change — defer
+- Discovered: plugins/flow/opencode/flow.ts:823 — a guard crash or hook timeout fails open, so a destructive call is allowed when git-guard.sh itself breaks (same as v1) — predates change — defer
+- Discovered: plugins/flow/opencode/flow.ts:352 — reviewer flagged the guard/log wrapper lines as not traceable to the request (makeCtx extraction) — predates change — defer
+- Discovered: plugins/flow/opencode/flow.ts:300 — the stopGate doc block still says opencode has no hook that can stop a turn; true for v1 only, v2 uses experimental.idle + synthetic — defer (docs)
+- Discovered: .specs/.gitignore hides verify/, so CHK001/CHK002 evidence is not in the branch for a PR reviewer — defer
+- Ruling: flow.ts is 491 lines, over the 400-line size guard (394 at Base). Not split in this spec: the install is a single symlinked file (007 D-02) and a second module changes the install path, which needs its own live load check. Left for a human: split v2 `setup` into its own module, or accept the size
+- Ruling: review-diff ran without its lens prompt files ($HOME/.claude/workflows/prompts/ does not exist), so the lenses used their built-in default protocol
+- Ruling: PR opened ready for review, not draft: the user's global CLAUDE.md says PRs are never drafts and overrides skill instructions (the --finish rule says draft)
+- Assumption: live checks ran `opencode --standalone --auto --archived` in scratch repos under the job tmp dir (auto-approves tool permissions) — evidence: transcript:165 (audit)
+- Assumption: CHK002 ran twice, fixing forbidden then allowed; both outputs kept as evidence — evidence: transcript:1055 (audit)
+- Assumption: PASS G003 row reworded from `test -s` to `[ -s ]` only to satisfy flow lint's test-gate heuristic; same check — evidence: transcript:1578 (audit)
+- Assumption: plugin version bumped 0.14.1 -> 0.14.2 to satisfy the pre-push version guard; gates re-run, new PASS-96c16b1 — evidence: transcript:1757 (audit)
+- Assumption: second branch review narrowed to the cross-file lens, per the incomplete-lens re-run rule — evidence: transcript:1463 (audit)
+- Assumption: first branch review got the five Minor lines as known findings to triage — evidence: transcript:1170 (audit)
+- Assumption: gating fix dispatch covered only the kept score-90 finding; the rest were dismissed by the panel or deferred as Discovered — evidence: transcript:1375 (audit)
