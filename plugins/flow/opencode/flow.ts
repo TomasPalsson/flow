@@ -354,7 +354,9 @@ const onIdle = (c: Ctx) => (payload: Bag) =>
 
 function makeCtx(root: string, client: Bag): Ctx {
   const log = (message: string, level = 'info') =>
-    client.app?.log({ body: { service: 'flow', level, message } }).catch(() => {});
+    client.app?.log
+      ? client.app.log({ body: { service: 'flow', level, message } }).catch(() => {})
+      : console.error(`[flow] ${message}`);
 
   // A thrown hook is swallowed by opencode's loader and the gate silently
   // vanishes. Every handler is wrapped so a bug surfaces as a log line instead
@@ -378,8 +380,8 @@ function makeCtx(root: string, client: Bag): Ctx {
 // opencode 2 tool names and input keys -> the v1 ones the handlers above speak.
 const V1_TOOL: Record<string, string> = { shell: 'bash', subagent: 'task' };
 
-function v1Args(input: Bag = {}): Bag {
-  const { path, ...rest } = input;
+function v1Args(input?: Bag | null): Bag {
+  const { path, ...rest } = input ?? {};
   return path === undefined ? rest : { ...rest, filePath: path };
 }
 
@@ -415,7 +417,7 @@ export default {
           output
         );
         const added = output.output.slice(original.length);
-        if (added) p.result.content.push({ type: 'text', text: added });
+        if (added && Array.isArray(p.result.content)) p.result.content.push({ type: 'text', text: added });
       }),
     ];
 

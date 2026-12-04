@@ -8,7 +8,7 @@
 
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import plugin, { interpret, runHook, toolInput } from './flow.ts';
@@ -260,10 +260,73 @@ await check('execute.before ignores tools flow does not guard', async () => {
   await before('read', { path: '/etc/hosts' });
 });
 
+const withNoteRepo = async (run: (host: ReturnType<typeof makeHost>, input: any) => Promise<void>) => {
+  const dir = mkdtempSync(join(tmpdir(), 'flow-v2-'));
+  try {
+    spawnSync('git', ['init', '-q'], { cwd: dir });
+    const file = join(dir, 'a.test.ts');
+    writeFileSync(file, "test.skip('x', () => {});\n");
+    const host = makeHost(dir);
+    await (plugin as any).setup(host.api);
+    await run(host, { path: file, oldString: "test('x'", newString: "test.skip('x'" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 await check('execute.after leaves a failed call untouched', async () => {
-  // catches: appending notes when status is not completed
-  const r = await after('write', { path: '/tmp/x.ts', content: 'x' }, 'boom', 'error');
-  assert.deepEqual(r.content, [{ type: 'text', text: 'boom' }]);
+  // catches: appending notes when status is not completed (same input DOES note when completed, below)
+  await withNoteRepo(async (host, input) => {
+    const result = { output: {}, content: [{ type: 'text', text: 'boom' }], metadata: {} };
+    await host.hooks['tool:execute.after']({
+      tool: 'edit', sessionID: 'v2-err', id: 'c', status: 'error', result, input,
+    });
+    assert.deepEqual(result.content, [{ type: 'text', text: 'boom' }]);
+  });
+});
+
+await check('execute.after tolerates a completed result with no content array', async () => {
+  // catches: pushing onto result.content when it is missing
+  await withNoteRepo(async (host, input) => {
+    const result: any = { output: {}, metadata: {} };
+    await host.hooks['tool:execute.after']({
+      tool: 'edit', sessionID: 'v2-nocontent', id: 'c', status: 'completed', result, input,
+    });
+    assert.equal(result.content, undefined);
+  });
+});
+
+await check('execute.after maps v2 subagent to the task handler (subagent-log.sh)', async () => {
+  // catches: dropping subagent -> task, so the subagent log never gets written
+  const logDir = mkdtempSync(join(tmpdir(), 'flow-sublog-'));
+  process.env.CC_SUBAGENT_LOG = logDir;
+  try {
+    await after('subagent', { prompt: 'p' }, 'subagent said hello');
+    const file = join(logDir, 'v2-selfcheck.md');
+    assert.ok(existsSync(file), 'subagent-log.sh did not write a log');
+    assert.ok(readFileSync(file, 'utf8').includes('subagent said hello'));
+  } finally {
+    delete process.env.CC_SUBAGENT_LOG;
+    rmSync(logDir, { recursive: true, force: true });
+  }
+});
+
+await check('a handler crash is written to stderr when the host has no client.app.log', async () => {
+  // catches: swallowing the crash silently so the guard quietly allows
+  const lines: string[] = [];
+  const orig = console.error;
+  console.error = (...a: any[]) => void lines.push(a.join(' '));
+  try {
+    await before('shell', { command: 1n, workdir: ROOT });
+  } finally {
+    console.error = orig;
+  }
+  assert.ok(lines.some((l) => /^\[flow\] pre-tool failed: /.test(l)), `got ${JSON.stringify(lines)}`);
+});
+
+await check('execute.before tolerates a null input', async () => {
+  // catches: v1Args throwing outside the guard
+  await before('shell', null);
 });
 
 await check('execute.after appends a note as text content on a completed call', async () => {
