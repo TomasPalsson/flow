@@ -47,7 +47,7 @@ Signatures and edge cases: <names, types, the inputs that break a naive version>
 Acceptance command: <the command whose exit code decides done>
 Return format: <the report shape in section 4>
 Tools allowed: <read-only for search and review; edit tools only for owned paths>
-Heavy commands: one build/test run at a time, scoped to owned paths (--maxWorkers=2, -j2, no workspace-wide builds); the full check once, last; never start a watcher or dev server.
+Heavy commands (only when you know the work is heavy): one build/test run at a time, scoped to owned paths (--maxWorkers=2, -j2, no workspace-wide builds); the full check once, last; never start a watcher or dev server.
 ```
 
 ## 4. The report

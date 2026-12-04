@@ -681,13 +681,13 @@ EOF
 	assert_contains "$OUT" '"incomplete":["T1"]' "wf: incomplete names the task independent of parked"
 }
 
-# build-slices caps parallel builds at 3 (4 overloaded the Mac). A wave of 6 ready
-# tasks must never hand parallel() more than 3 thunks in flight at once. The
+# skills/next/SKILL.md promises "at most 4 in parallel". A wave of 6 ready
+# tasks must never hand parallel() more than 4 thunks in flight at once. The
 # stub's agent() (the brief step, which runTask calls first) counts how many
 # calls are concurrently in flight and logs each count to stderr, then
 # returns null so runTask bails out before any further agent()/parallel()
 # call (brief failed -> no nested lens parallel() to confuse the count).
-t_wf_build_slices_wave_chunking_max_3() {
+t_wf_build_slices_wave_chunking_max_4() {
 	local d stub
 	d=$(tmp_dir)
 	stub="$d/stub.js"
@@ -713,9 +713,9 @@ EOF
 	local maxflight verdict
 	maxflight=$(printf '%s' "$ERR" | grep -o 'inflight=[0-9]*' | sed 's/inflight=//' | sort -n | tail -1)
 	verdict="no"
-	if [ -n "$maxflight" ] && [ "$maxflight" -le 3 ]; then verdict="yes"; fi
-	assert_eq "$verdict" "yes" "wf: a 6-task wave never has more than 3 agents in flight (max seen: $maxflight)"
-	assert_eq "$maxflight" "3" "wf: the wave actually dispatches a full chunk of 3 concurrently (not serialized)"
+	if [ -n "$maxflight" ] && [ "$maxflight" -le 4 ]; then verdict="yes"; fi
+	assert_eq "$verdict" "yes" "wf: a 6-task wave never has more than 4 agents in flight (max seen: $maxflight)"
+	assert_eq "$maxflight" "4" "wf: the wave actually dispatches a full chunk of 4 concurrently (not serialized)"
 }
 
 t_wf_review_diff_returns_dismissed_with_reasons() {
@@ -1223,7 +1223,7 @@ EOS
 	else
 		assert_eq "t5=$t5 t1end=$t1end" "t5 before t1end" "wf: task 5 starts before slow task 1 finishes"
 	fi
-	assert_contains "$ERR" "MAX 3" "wf: three tasks were in flight at once"
+	assert_contains "$ERR" "MAX 4" "wf: four tasks were in flight at once"
 	assert_not_contains "$ERR" "MAX 5" "wf: never more than four in flight"
 	order=$(printf '%s' "$OUT" | grep -o '"id":"T[0-9]"' | tr '\n' ' ')
 	assert_eq "$order" '"id":"T1" "id":"T2" "id":"T3" "id":"T4" "id":"T5" ' "wf: results come back in wave order, not finish order"
@@ -2701,10 +2701,6 @@ t_wf_non_object_args_refuse() {
 	done
 }
 
-t_wf_build_slices_caps_parallel_at_3() {
-	run_cmd grep -c '^const MAX_PARALLEL = 3' "$WF_DIR/build-slices.js"
-	assert_eq "$OUT" "1" "wf: build-slices MAX_PARALLEL is 3"
-}
 
 # A one-wave or two-wave build-slices body for the F59/F60 cases: every task briefs, implements and reviews
 # cleanly unless the case overrides it. $1 is extra JS placed first in agent().
