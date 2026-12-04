@@ -406,7 +406,7 @@ const pushNotes = (system: Bag[], notes: string[]) => {
   for (const text of notes) system.push({ type: 'text', text });
 };
 
-const onContext = (c: Ctx) => {
+const onContext = (c: Ctx, nudges: Map<string, Set<string>>) => {
   const stamped = new Set<string>();
   return (p: Bag) =>
     c.guard('session-context', async () => {
@@ -416,6 +416,9 @@ const onContext = (c: Ctx) => {
       }
       const last = p.messages?.at(-1);
       if (last?.role !== 'user' || !last.id || stamped.has(last.id)) return;
+      // opencode replays a synthetic entry as a fresh user message; it is flow's own nudge, not a prompt
+      const text = typeof last.content === 'string' ? last.content : textOf(last.content);
+      if (nudges.get(p.sessionID)?.has(text)) return;
       stamped.add(last.id);
       const st = c.stop.get(p.sessionID);
       if (st) st.consecutive = 0;
@@ -429,6 +432,7 @@ export default {
     const c = makeCtx(api.location.directory, {});
     const pre = onPreTool(c);
     const post = onPostTool(c);
+    const nudges = new Map<string, Set<string>>();
 
     const handles = [
       await api.tool.hook('execute.before', (p: Bag) =>
@@ -453,7 +457,7 @@ export default {
         const added = output.output.slice(original.length);
         if (added && Array.isArray(p.result.content)) p.result.content.push({ type: 'text', text: added });
       }),
-      await api.session.hook('context', onContext(c)),
+      await api.session.hook('context', onContext(c, nudges)),
       await api.session.hook('compaction', (p: Bag) =>
         c.guard('pre-compact', async () => {
           pushNotes(p.system, await compactNotes(c, p.sessionID));
@@ -461,9 +465,10 @@ export default {
       ),
       await api.session.hook('experimental.idle', async (p: Bag) => {
         if (p.background?.length) return;
-        await stopGate(c, p.sessionID, (text) =>
-          api.session.synthetic({ sessionID: p.sessionID, text, metadata: { source: 'flow' } })
-        );
+        await stopGate(c, p.sessionID, (text) => {
+          nudges.set(p.sessionID, (nudges.get(p.sessionID) ?? new Set()).add(text));
+          return api.session.synthetic({ sessionID: p.sessionID, text, metadata: { source: 'flow' } });
+        });
       }),
     ];
 

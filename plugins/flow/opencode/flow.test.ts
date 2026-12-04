@@ -510,6 +510,28 @@ await check('a new user message reopens the valve after 3 red idles', async () =
   rmSync(denyFlag, { force: true });
 });
 
+await check('flow\'s own synthetic nudge fed back as a user message does not reset the valve', async () => {
+  // catches: treating any unseen user id as a new prompt, so red gates nudge forever
+  const { host } = await fakeSession();
+  const fed: any[] = [];
+  (host.api as any).session.synthetic = async (a: any) => {
+    fed.push({ id: `syn-${fed.length}`, role: 'user', content: a.text });
+  };
+  writeFileSync(denyFlag, '');
+  await host.hooks['session:context'](ctx('s-loop', [userMsg('real')]));
+  const before = runs('turn-stamp.sh').length;
+  for (let i = 0; i < 5; i++) {
+    await idle(host, 's-loop');
+    if (fed[i]) await host.hooks['session:context'](ctx('s-loop', [userMsg('real'), fed[i]]));
+  }
+  assert.equal(fed.length, 3, 'exactly three nudges, the 4th idle posts nothing');
+  assert.equal(runs('turn-stamp.sh').length, before, 'a synthetic nudge is not stamped as a prompt');
+  await host.hooks['session:context'](ctx('s-loop', [{ id: 'real2', role: 'user', content: [{ type: 'text', text: 'carry on' }] }]));
+  await idle(host, 's-loop');
+  assert.equal(fed.length, 4, 'a real user message still reopens the valve');
+  rmSync(denyFlag, { force: true });
+});
+
 await check('a rejected synthetic does not count toward the valve', async () => {
   // catches: incrementing before the nudge resolves
   const { host, synthetic } = await fakeSession();
