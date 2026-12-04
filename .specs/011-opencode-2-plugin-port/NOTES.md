@@ -26,3 +26,10 @@
 - Ruling: flow.ts is 491 lines, over the 400-line size guard (394 at Base). Not split in this spec: the install is a single symlinked file (007 D-02) and a second module changes the install path, which needs its own live load check. Left for a human: split v2 `setup` into its own module, or accept the size
 - Ruling: review-diff ran without its lens prompt files ($HOME/.claude/workflows/prompts/ does not exist), so the lenses used their built-in default protocol
 - Ruling: PR opened ready for review, not draft: the user's global CLAUDE.md says PRs are never drafts and overrides skill instructions (the --finish rule says draft)
+- Assumption: live checks ran `opencode --standalone --auto --archived` in scratch repos under the job tmp dir (auto-approves tool permissions) — evidence: transcript:165 (audit)
+- Assumption: CHK002 ran twice, fixing forbidden then allowed; both outputs kept as evidence — evidence: transcript:1055 (audit)
+- Assumption: PASS G003 row reworded from `test -s` to `[ -s ]` only to satisfy flow lint's test-gate heuristic; same check — evidence: transcript:1578 (audit)
+- Assumption: plugin version bumped 0.14.1 -> 0.14.2 to satisfy the pre-push version guard; gates re-run, new PASS-96c16b1 — evidence: transcript:1757 (audit)
+- Assumption: second branch review narrowed to the cross-file lens, per the incomplete-lens re-run rule — evidence: transcript:1463 (audit)
+- Assumption: first branch review got the five Minor lines as known findings to triage — evidence: transcript:1170 (audit)
+- Assumption: gating fix dispatch covered only the kept score-90 finding; the rest were dismissed by the panel or deferred as Discovered — evidence: transcript:1375 (audit)
