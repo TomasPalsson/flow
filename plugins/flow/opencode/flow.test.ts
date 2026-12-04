@@ -8,7 +8,7 @@
 
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import plugin, { interpret, runHook, toolInput } from './flow.ts';
@@ -360,8 +360,178 @@ await check('teardown disposes every hook it registered', async () => {
   // catches: forgetting dispose on one of the hooks
   assert.equal(typeof teardown, 'function');
   await teardown();
-  assert.deepEqual([...v2Host.disposed].sort(), ['tool:execute.after', 'tool:execute.before']);
+  assert.deepEqual(
+    [...v2Host.disposed].sort(),
+    ['session:compaction', 'session:context', 'session:experimental.idle', 'tool:execute.after', 'tool:execute.before']
+  );
 });
+
+console.log('\nsetup() session hooks: context, compaction, idle');
+
+// A second module instance reads FLOW_HOOKS_DIR at load, so these tests drive
+// fake hook scripts that record every run; the real scripts are covered above.
+const fakeDir = mkdtempSync(join(tmpdir(), 'flow-fake-hooks-'));
+const runLog = join(fakeDir, 'runs.log');
+const denyFlag = join(fakeDir, 'deny');
+const fakeScript = (name: string, body: string) => {
+  writeFileSync(join(fakeDir, name), `echo "${name} $(cat | tr -d '\\n')" >> "${runLog}"\n${body}\n`);
+  chmodSync(join(fakeDir, name), 0o755);
+};
+for (const [name, text] of [
+  ['session-context.sh', 'SC'],
+  ['codebase-map.sh', 'CM'],
+  ['worklog-hook.sh', 'WL'],
+  ['pre-compact-backup.sh', 'PCB'],
+  ['postcompact-context.sh', 'PCC'],
+]) fakeScript(name, `echo ${text}`);
+fakeScript('turn-stamp.sh', ':');
+fakeScript(
+  'stop-gate.sh',
+  `sleep "\${FAKE_GATE_SLEEP:-0}"; [ -e "${denyFlag}" ] && echo '{"decision":"block","reason":"gates red"}'; exit 0`
+);
+process.env.FLOW_HOOKS_DIR = fakeDir;
+const fake: any = (await import('./flow.ts?fake-hooks')).default;
+delete process.env.FLOW_HOOKS_DIR;
+
+const runs = (script: string) =>
+  readFileSync(runLog, 'utf8').split('\n').filter((l) => l.startsWith(`${script} `));
+const fakeSession = async () => {
+  const host = makeHost(ROOT);
+  const synthetic: any[] = [];
+  (host.api as any).session.synthetic = async (a: any) => void synthetic.push(a);
+  await fake.setup(host.api);
+  return { host, synthetic };
+};
+const ctx = (sessionID: string, messages: any[]) => ({ sessionID, system: [{ type: 'text', text: 'base' }], messages });
+const userMsg = (id: string) => ({ id, role: 'user', content: [{ type: 'text', text: 'hi' }] });
+const toolMsg = { role: 'tool', content: [] };
+
+await check('context pushes session notes into system as text parts, once per session', async () => {
+  // catches: replacing system instead of mutating it; no per-session dedupe; one global flag for all sessions
+  const { host } = await fakeSession();
+  const a = ctx('s-ctx-a', [userMsg('u1')]);
+  await host.hooks['session:context'](a);
+  assert.deepEqual(
+    a.system.map((p: any) => p.text),
+    ['base', 'SC', 'CM', 'WL']
+  );
+  assert.ok(a.system.every((p: any) => p.type === 'text'));
+  const again = ctx('s-ctx-a', [userMsg('u1'), toolMsg]);
+  await host.hooks['session:context'](again);
+  assert.equal(again.system.length, 1, 'a second request must not re-inject session notes');
+  const b = ctx('s-ctx-b', [userMsg('u9')]);
+  await host.hooks['session:context'](b);
+  assert.equal(b.system.length, 4, 'a sibling session gets its own notes');
+});
+
+await check('context runs turn-stamp once per user message id', async () => {
+  // catches: stamping on every tool round; no dedupe by message id; stamping when the last message is not a user's
+  const { host } = await fakeSession();
+  const before = runs('turn-stamp.sh').length;
+  await host.hooks['session:context'](ctx('s-stamp', [userMsg('m1')]));
+  assert.equal(runs('turn-stamp.sh').length, before + 1, 'first sight of m1 stamps');
+  await host.hooks['session:context'](ctx('s-stamp', [userMsg('m1')]));
+  assert.equal(runs('turn-stamp.sh').length, before + 1, 'm1 again must not stamp');
+  await host.hooks['session:context'](ctx('s-stamp', [userMsg('m1'), toolMsg]));
+  assert.equal(runs('turn-stamp.sh').length, before + 1, 'a tool round must not stamp');
+  await host.hooks['session:context'](ctx('s-stamp', [userMsg('m1'), toolMsg, userMsg('m2')]));
+  assert.equal(runs('turn-stamp.sh').length, before + 2, 'a new user message stamps again');
+});
+
+await check('context with no messages does not crash and does not stamp', async () => {
+  // catches: reading .role of undefined outside the guard
+  const { host } = await fakeSession();
+  const before = runs('turn-stamp.sh').length;
+  await host.hooks['session:context'](ctx('s-empty', []));
+  assert.equal(runs('turn-stamp.sh').length, before);
+});
+
+await check('compaction pushes the pre-compact notes into system every time', async () => {
+  // catches: running the session-start scripts instead; once-per-session dedupe on compaction
+  const { host } = await fakeSession();
+  for (const n of [1, 2]) {
+    const p = ctx('s-compact', [userMsg('u1')]);
+    await host.hooks['session:compaction'](p);
+    assert.deepEqual(p.system.map((x: any) => x.text), ['base', 'PCB', 'PCC'], `call ${n}`);
+  }
+});
+
+const idle = (host: any, sessionID: string, background: any[] = []) =>
+  host.hooks['session:experimental.idle']({ sessionID, background });
+
+await check('idle with a green gate posts nothing', async () => {
+  // catches: nudging without checking the verdict
+  const { host, synthetic } = await fakeSession();
+  rmSync(denyFlag, { force: true });
+  await idle(host, 's-green');
+  assert.equal(synthetic.length, 0);
+});
+
+await check('idle with a red gate posts a synthetic message, 3 times then stops', async () => {
+  // catches: wrong synthetic shape; > instead of >= on the valve; valve never engaging; shared counter across sessions
+  const { host, synthetic } = await fakeSession();
+  writeFileSync(denyFlag, '');
+  for (let i = 0; i < 5; i++) await idle(host, 's-red');
+  assert.equal(synthetic.length, 3, 'exactly three nudges then silence');
+  assert.deepEqual(synthetic[0], { sessionID: 's-red', text: 'gates red', metadata: { source: 'flow' } });
+  assert.equal(runs('stop-gate.sh').filter((l) => l.includes('"s-red"')).length, 3, 'the valve skips the gate itself');
+  await idle(host, 's-red-sibling');
+  assert.equal(synthetic.length, 4, 'a sibling session has its own valve');
+  rmSync(denyFlag, { force: true });
+});
+
+await check('idle resets the valve after a green run', async () => {
+  // catches: a running total that never resets on a non-deny
+  const { host, synthetic } = await fakeSession();
+  writeFileSync(denyFlag, '');
+  await idle(host, 's-reset');
+  await idle(host, 's-reset');
+  rmSync(denyFlag, { force: true });
+  await idle(host, 's-reset');
+  writeFileSync(denyFlag, '');
+  for (let i = 0; i < 4; i++) await idle(host, 's-reset');
+  assert.equal(synthetic.length, 5, '2 + 3 nudges; the 4th red after the reset is valved');
+  rmSync(denyFlag, { force: true });
+});
+
+await check('idle passes stop_hook_active once a nudge has been sent', async () => {
+  // catches: never telling stop-gate.sh it is already continuing
+  const { host } = await fakeSession();
+  writeFileSync(denyFlag, '');
+  await idle(host, 's-active');
+  await idle(host, 's-active');
+  const mine = runs('stop-gate.sh').filter((l) => l.includes('"s-active"'));
+  assert.ok(mine[0].includes('"stop_hook_active":false'), mine[0]);
+  assert.ok(mine[1].includes('"stop_hook_active":true'), mine[1]);
+  rmSync(denyFlag, { force: true });
+});
+
+await check('idle does not re-enter while a gate run is in flight', async () => {
+  // catches: no inFlight guard, so two idles run the gate twice
+  const { host, synthetic } = await fakeSession();
+  writeFileSync(denyFlag, '');
+  process.env.FAKE_GATE_SLEEP = '0.4';
+  try {
+    await Promise.all([idle(host, 's-flight'), idle(host, 's-flight')]);
+  } finally {
+    delete process.env.FAKE_GATE_SLEEP;
+    rmSync(denyFlag, { force: true });
+  }
+  assert.equal(synthetic.length, 1);
+  assert.equal(runs('stop-gate.sh').filter((l) => l.includes('"s-flight"')).length, 1);
+});
+
+await check('idle skips the gate while background work is running', async () => {
+  // catches: ignoring background, so the gate fires under a running subagent
+  const { host, synthetic } = await fakeSession();
+  writeFileSync(denyFlag, '');
+  await idle(host, 's-bg', [{ id: 'bg1' }]);
+  rmSync(denyFlag, { force: true });
+  assert.equal(synthetic.length, 0);
+  assert.equal(runs('stop-gate.sh').filter((l) => l.includes('"s-bg"')).length, 0);
+});
+
+rmSync(fakeDir, { recursive: true, force: true });
 
 console.log(failures === 0 ? '\nall checks passed' : `\n${failures} check(s) failed`);
 process.exit(failures === 0 ? 0 : 1);

@@ -316,12 +316,8 @@ const onCompacting =
  *     so this loses the race entirely. For unattended work use `flow loop run`
  *     driving `opencode run --session <id>`: that is a real, deterministic gate.
  */
-const onIdle = (c: Ctx) => (payload: Bag) =>
+const stopGate = (c: Ctx, id: string, nudge: (reason: string) => Promise<unknown>) =>
   c.guard('stop-gate', async () => {
-    if (payload?.event?.type !== 'session.idle') return;
-    const id = payload.event.properties?.sessionID;
-    if (!id) return;
-
     const st = c.stop.get(id) ?? { inFlight: false, consecutive: 0 };
     if (st.inFlight) return;
     if (st.consecutive >= 3) return; // wedge valve, same as stop-gate.sh
@@ -339,16 +335,25 @@ const onIdle = (c: Ctx) => (payload: Bag) =>
         return;
       }
       st.consecutive += 1;
-      await c.client.session.promptAsync({
-        path: { id },
-        body: { parts: [{ type: 'text', text: v.reason }] },
-        query: { directory: c.root },
-      });
+      await nudge(v.reason);
     } finally {
       st.inFlight = false;
       c.stop.set(id, st);
     }
   });
+
+const onIdle = (c: Ctx) => async (payload: Bag) => {
+  if (payload?.event?.type !== 'session.idle') return;
+  const id = payload.event.properties?.sessionID;
+  if (!id) return;
+  await stopGate(c, id, (reason) =>
+    c.client.session.promptAsync({
+      path: { id },
+      body: { parts: [{ type: 'text', text: reason }] },
+      query: { directory: c.root },
+    })
+  );
+};
 
 // ── The plugin ───────────────────────────────────────────────────────────────
 
@@ -390,11 +395,14 @@ const textOf = (content: Bag[] = []) =>
 
 export default {
   id: 'flow',
-  // opencode 2. Registers only the tool guards; the rest of the v1 hooks arrive with later tasks.
-  async setup(api: Bag) {
+    async setup(api: Bag) {
     const c = makeCtx(api.location.directory, {});
     const pre = onPreTool(c);
     const post = onPostTool(c);
+    const stamped = new Set<string>();
+    const pushNotes = (system: Bag[], notes: string[]) => {
+      for (const text of notes) system.push({ type: 'text', text });
+    };
 
     const handles = [
       await api.tool.hook('execute.before', (p: Bag) =>
@@ -418,6 +426,40 @@ export default {
         );
         const added = output.output.slice(original.length);
         if (added && Array.isArray(p.result.content)) p.result.content.push({ type: 'text', text: added });
+      }),
+      await api.session.hook('context', (p: Bag) =>
+        c.guard('session-context', async () => {
+          if (!c.seen.has(p.sessionID)) {
+            c.seen.add(p.sessionID);
+            const { notes } = await runAll(
+              ['session-context.sh', 'codebase-map.sh', 'worklog-hook.sh'],
+              { session_id: p.sessionID, source: 'startup', cwd: c.root },
+              c.root
+            );
+            pushNotes(p.system, notes);
+          }
+          const last = p.messages?.at(-1);
+          if (last?.role !== 'user' || !last.id || stamped.has(last.id)) return;
+          stamped.add(last.id);
+          const { notes } = await runAll(['turn-stamp.sh'], { session_id: p.sessionID, cwd: c.root }, c.root);
+          pushNotes(p.system, notes);
+        })
+      ),
+      await api.session.hook('compaction', (p: Bag) =>
+        c.guard('pre-compact', async () => {
+          const { notes } = await runAll(
+            ['pre-compact-backup.sh', 'postcompact-context.sh'],
+            { session_id: p.sessionID, trigger: 'auto', cwd: c.root },
+            c.root
+          );
+          pushNotes(p.system, notes);
+        })
+      ),
+      await api.session.hook('experimental.idle', async (p: Bag) => {
+        if (p.background?.length) return;
+        await stopGate(c, p.sessionID, (text) =>
+          api.session.synthetic({ sessionID: p.sessionID, text, metadata: { source: 'flow' } })
+        );
       }),
     ];
 
