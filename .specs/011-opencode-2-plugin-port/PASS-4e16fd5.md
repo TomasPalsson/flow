@@ -7,7 +7,7 @@ Base 9035175. Tree verified at 4e16fd5.
 | G001 test | `bun plugins/flow/opencode/flow.test.ts` | 0 | 49 |
 | G001 build | `bun build --target=bun plugins/flow/opencode/flow.ts` | 0 | n/a |
 | G002 review | review-diff 9035175..e62cf93, 5 lenses + panel; cross-file re-run 9035175..4e16fd5 | 0 | n/a |
-| G003 evidence | `test -s verify/CHK001.md && test -s verify/CHK002.md` | 0 | n/a |
+| G003 evidence | `[ -s verify/CHK001.md ] && [ -s verify/CHK002.md ]` | 0 | n/a |
 
 G001 substitutes for `flow check`, which exits 1 here ("No supported project file found"); see the NOTES.md Ruling. Gate-relaxation scan: slop-check exit 0, no NS-09/NS-13 findings; 0 "[skip ci]" commits.
 

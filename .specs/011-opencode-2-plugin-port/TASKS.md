@@ -32,6 +32,6 @@ Independent test: `bun plugins/flow/opencode/flow.test.ts` — the fake host's c
 - [x] CHK002 human-verify in real opencode 2.4.3: in a repo with a failing test the agent cannot end its turn while red — files: plugins/flow/opencode/flow.ts — verify: human: a flow continuation message appears and the agent keeps working until green or 3 tries — after: T003 — done: 43038be by user
 
 ## Gates
-- [ ] G001 project gates clean — files: . — verify: `bun plugins/flow/opencode/flow.test.ts && bun build --target=bun plugins/flow/opencode/flow.ts > /dev/null`
-- [ ] G002 branch review clean — files: . — verify: `flow pass`
-- [ ] G003 verification evidence exists — files: . — verify: `test -s .specs/011-opencode-2-plugin-port/verify/CHK001.md && test -s .specs/011-opencode-2-plugin-port/verify/CHK002.md`
+- [x] G001 project gates clean — files: . — verify: `bun plugins/flow/opencode/flow.test.ts && bun build --target=bun plugins/flow/opencode/flow.ts > /dev/null` — done: 97c17ea
+- [x] G002 branch review clean — files: . — verify: `flow pass` — done: 97c17ea
+- [x] G003 verification evidence exists — files: . — verify: `test -s .specs/011-opencode-2-plugin-port/verify/CHK001.md && test -s .specs/011-opencode-2-plugin-port/verify/CHK002.md` — done: 97c17ea
