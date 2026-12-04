@@ -1,0 +1,20 @@
+- Discovered: plugins/flow — T000 baseline writes verify/baseline-tests.txt, but .specs/.gitignore hides **/verify/ (flow 0.14.1), so flow tick finds no commit and ticking against another commit reads as lying; T000 needed --by user — defer
+- Discovered: v2 renames tools (`bash`→`shell`, `task`→`subagent`) and edit input keys (`path`, `oldString`, `newString`); post-tool notes go in `result.content`, not `output.output` — see payloads.md — fold into T002
+- Assumption: [mechanical] appended a Context section (payloads.md pointer) to review/T002-brief.md, since task-brief does not carry the T001 findings
+- Discovered: plugins/flow/opencode/flow.ts:393 — setup builds its ctx with client `{}`, so a crashed guard under v2 logs nowhere and the hook silently allows (no `api` log channel wired) — fold into T003
+- Discovered: plugins/flow/opencode/flow.ts:422 — v2 teardown only disposes hooks; v1 `dispose` also runs worklog-hook.sh (SessionEnd), v2 does not — defer
+- Discovered: plugins/flow/opencode/flow.ts:1 — file is 443 lines, over the 400-line size guard (394 at Base); T003 adds more — defer (split setup into its own module)
+- Discovered: plugins/flow/opencode/flow.ts:12 — header comment documents only the v1 (1.18.x) event map, nothing on v2 setup — defer
+- Discovered: plugins/flow/opencode/flow.ts:381 — v2 `write` input assumed `{ path, content }`; never seen live (payloads.md) — defer
+- Minor: T002 setup leaks the first hook handle if the second `api.tool.hook` rejects; teardown stops at the first throwing dispose
+- Minor: T002 flow.test.ts note test calls setup a second time and never tears it down
+- Minor: T002 v1Args maps `path` -> `filePath` for every v2 tool (read, glob, grep too); harmless while those are unguarded
+- Discovered: plugins/flow/opencode/flow.ts stopGate — after 3 denies the valve never reopens for that session (only a green run resets it, and the gate no longer runs); a new user prompt should reset it — fold into T003 review fix
+- Discovered: plugins/flow/opencode/flow.ts:398 — `async setup` indented one level too deep after T003 — fold into T003 review fix
+- Discovered: plugins/flow/opencode/flow.ts:1 — 487 lines now, size guard is 400 — defer (split setup into its own module)
+- Minor: T003 `stamped` and `c.seen` sets grow per session/message for the life of the server instance
+- Minor: T003 context hook marks a session seen before session-context runs, so a crash there is never retried
+- Discovered: plugins/flow/opencode/flow.ts:75 — runHook kills only the bash child on timeout, not its process group; grandchildren can linger — defer
+- Discovered: plugins/flow/opencode/flow.ts:1 — header event map is v1-only and still says Stop has no blocking equivalent; v2 setup uses experimental.idle + synthetic — defer (docs)
+- Ruling: G001 changed from `flow check --fix --since 9035175` to the opencode test suite plus a bun build of flow.ts, because `flow check` exits 1 here ("No supported project file found": the repo has no package.json/pyproject) — same substitute as spec 009/010; the branch changes no file any shell suite covers
+- Ruling: G003 changed from `test -s verify/` (runs from the repo root, where verify/ does not exist) to test the two checkpoint evidence files by path

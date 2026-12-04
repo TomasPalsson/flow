@@ -20,18 +20,18 @@ Not this: no new hooks, no bash changes, no other harnesses, no npm package.
 ## Phase 1 — opencode 2 loads flow and guards tools
 Goal: opencode 2 loads the plugin with no error, and tool calls run through the same bash guards as Claude Code.
 Independent test: `bun plugins/flow/opencode/flow.test.ts` — a fake v2 host calls setup, then execute.before with `git reset --hard` and gets a deny from the real git-guard.sh.
-- [ ] T000 Run the Test command at Base into verify/baseline-tests.txt (exit code plus failing test names) — files: .specs/011-opencode-2-plugin-port/verify/baseline-tests.txt — verify: `test -s .specs/011-opencode-2-plugin-port/verify/baseline-tests.txt`
-- [ ] T001 Probe the real v2 payloads: a throwaway plugin in the scratchpad logs the JSON keys of execute.before, execute.after, context, compaction and experimental.idle in a live opencode 2.4.3 session; write what was seen — files: .specs/011-opencode-2-plugin-port/payloads.md — verify: `test -s .specs/011-opencode-2-plugin-port/payloads.md` — after: T000
-- [ ] T002 Add `setup` beside `server` in the default export; wire tool.hook execute.before/after to the existing pre/post handlers; dispose everything on teardown; tests with a fake v2 host (FR-01, FR-02, FR-03) — files: plugins/flow/opencode/flow.ts, plugins/flow/opencode/flow.test.ts — verify: `bun plugins/flow/opencode/flow.test.ts` — after: T001
-- [ ] CHK001 human-verify in real opencode 2.4.3: no plugin load error, and `git reset --hard` is blocked — files: plugins/flow/opencode/flow.ts — verify: human: opencode log shows flow loaded, the agent's `git reset --hard` is refused — after: T002
+- [x] T000 Run the Test command at Base into verify/baseline-tests.txt (exit code plus failing test names) — files: .specs/011-opencode-2-plugin-port/verify/baseline-tests.txt — verify: `test -s .specs/011-opencode-2-plugin-port/verify/baseline-tests.txt` — done: 5e2857f by user
+- [x] T001 Probe the real v2 payloads: a throwaway plugin in the scratchpad logs the JSON keys of execute.before, execute.after, context, compaction and experimental.idle in a live opencode 2.4.3 session; write what was seen — files: .specs/011-opencode-2-plugin-port/payloads.md — verify: `test -s .specs/011-opencode-2-plugin-port/payloads.md` — after: T000 — done: aafabfd
+- [x] T002 Add `setup` beside `server` in the default export; wire tool.hook execute.before/after to the existing pre/post handlers; dispose everything on teardown; tests with a fake v2 host (FR-01, FR-02, FR-03) — files: plugins/flow/opencode/flow.ts, plugins/flow/opencode/flow.test.ts — verify: `bun plugins/flow/opencode/flow.test.ts` — after: T001 — done: 3713412
+- [x] CHK001 human-verify in real opencode 2.4.3: no plugin load error, and `git reset --hard` is blocked — files: plugins/flow/opencode/flow.ts — verify: human: opencode log shows flow loaded, the agent's `git reset --hard` is refused — after: T002 — done: 3713412 by user
 
 ## Phase 2 — Session context, compaction and a real stop gate
 Goal: session notes reach the model, compaction keeps flow's context, and red gates stop the agent from ending its turn.
 Independent test: `bun plugins/flow/opencode/flow.test.ts` — the fake host's context hook gets session notes once, and experimental.idle with a red stop-gate posts a synthetic message, stopping after 3.
-- [ ] T003 Wire session.hook context (session-context, codebase-map, worklog once per session; turn-stamp per user prompt), compaction (pre-compact scripts) and experimental.idle (stop-gate.sh, synthetic message, wedge valve 3) (FR-04, FR-05) — files: plugins/flow/opencode/flow.ts, plugins/flow/opencode/flow.test.ts — verify: `bun plugins/flow/opencode/flow.test.ts` — after: T002
-- [ ] CHK002 human-verify in real opencode 2.4.3: in a repo with a failing test the agent cannot end its turn while red — files: plugins/flow/opencode/flow.ts — verify: human: a flow continuation message appears and the agent keeps working until green or 3 tries — after: T003
+- [x] T003 Wire session.hook context (session-context, codebase-map, worklog once per session; turn-stamp per user prompt), compaction (pre-compact scripts) and experimental.idle (stop-gate.sh, synthetic message, wedge valve 3) (FR-04, FR-05) — files: plugins/flow/opencode/flow.ts, plugins/flow/opencode/flow.test.ts — verify: `bun plugins/flow/opencode/flow.test.ts` — after: T002 — done: 43038be
+- [x] CHK002 human-verify in real opencode 2.4.3: in a repo with a failing test the agent cannot end its turn while red — files: plugins/flow/opencode/flow.ts — verify: human: a flow continuation message appears and the agent keeps working until green or 3 tries — after: T003 — done: 43038be by user
 
 ## Gates
-- [ ] G001 project gates clean — files: . — verify: `flow check --fix --since 9035175`
+- [ ] G001 project gates clean — files: . — verify: `bun plugins/flow/opencode/flow.test.ts && bun build --target=bun plugins/flow/opencode/flow.ts > /dev/null`
 - [ ] G002 branch review clean — files: . — verify: `flow pass`
-- [ ] G003 verification evidence exists — files: . — verify: `test -s verify/`
+- [ ] G003 verification evidence exists — files: . — verify: `test -s .specs/011-opencode-2-plugin-port/verify/CHK001.md && test -s .specs/011-opencode-2-plugin-port/verify/CHK002.md`
